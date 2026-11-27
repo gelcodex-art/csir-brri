@@ -147,11 +147,11 @@ class AccidentFlowTests(TestCase):
         self.assertContains(r, "How many people were killed or injured?")
 
     def test_casualty_count_must_match_the_people_entered(self):
-        # The payload enters 2 people killed or injured (a driver and a passenger).
+        # The payload says 1 killed and 1 injured.
         data = self.payload(num_casualties="3")
         del data["confirm_warnings"]
         r = self.client.post("/accidents/new/", data)
-        self.assertContains(r, "No. of casualties says 3, but 2 person(s)")
+        self.assertContains(r, "No. of casualties says 3, but 10 killed (1) and 11 injured (1) add up to 2.")
         self.assertFalse(Accident.objects.exists())
         data["num_casualties"] = "2"
         r = self.client.post("/accidents/new/", data)
@@ -556,11 +556,19 @@ class AccidentFlowTests(TestCase):
         r = self.client.post("/accidents/new/", p)               # severity still 1 - Fatal
         self.assertIn("should be 2 - Hospitalised", self._problems(r))
 
-    def test_killed_and_injured_counts_must_match_people(self):
-        r = self.client.post("/accidents/new/", self.payload(killed="2", injured="3"))
-        msgs = self._problems(r)
-        self.assertIn("10 No. killed is 2, but 1 person(s) are marked Fatal", msgs)
-        self.assertIn("11 No. injured is 3, but 1 person(s)", msgs)
+    def test_killed_and_injured_are_typed_people_can_be_fewer(self):
+        # 10-12 typed from the report; only 2 of the 5 people entered in detail: saved.
+        self.client.post("/accidents/new/", self.payload(killed="2", injured="3"))
+        self.assertEqual((Accident.objects.get().killed, Accident.objects.get().injured), (2, 3))
+
+    def test_more_people_entered_than_10_and_11_say(self):
+        data = self.payload(killed="0", injured="1", severity="2")
+        del data["confirm_warnings"]
+        r = self.client.post("/accidents/new/", data)
+        warnings = " | ".join(w["msg"] for w in r.context["warnings"])
+        self.assertIn("10 No. killed is 0, but 1 person(s) are marked Fatal", warnings)
+        self.assertIn("a person entered below is Fatal", self._problems(r))
+        self.assertEqual(Accident.objects.count(), 0)
 
     def test_damage_only_with_casualties_is_blocked(self):
         r = self.client.post("/accidents/new/", self.payload(severity="4"))
@@ -644,7 +652,8 @@ class AccidentFlowTests(TestCase):
             for n in range(int(m.group(1)), int(hi.group(1)) + 1 if hi else int(m.group(1)) + 1):
                 if n not in nums:
                     nums.append(n)
-        self.assertEqual(sorted(nums), list(range(1, 70)), "a field number is missing")
+        hidden = {36}                     # 36 Driver name is not asked when entering
+        self.assertEqual(sorted(nums), [n for n in range(1, 70) if n not in hidden], "a field number is missing")
         self.assertEqual(nums, sorted(nums), f"field numbers out of paper order: {nums}")
 
     def test_day_month_year_combine_and_day_of_week(self):

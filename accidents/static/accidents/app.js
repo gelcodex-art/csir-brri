@@ -372,50 +372,91 @@
     });
   }
 
-  // ---- Passenger / pedestrian tables: a plain sentence until someone is added --------
-  function showTables() {
+  // ---- Passenger / pedestrian tables: "Was any ... killed or injured?" first ---------
+  // Yes opens the table with one row; No closes it. Rows already there answer Yes.
+  // Saved rows removed by No are marked for deletion and hidden until "Save report".
+  function askBox(prefix) { return document.getElementById("ask-" + prefix); }
+  function shownRows(prefix) {
+    return Array.prototype.filter.call(document.getElementById(prefix + "-rows").children,
+                                       function (r) { return !r.hidden; });
+  }
+  function showTables(firstRun) {
     ["passengers", "pedestrians"].forEach(function (prefix) {
-      var rows = document.getElementById(prefix + "-rows");
-      var none = form.querySelector('[data-none="' + prefix + '"]');
-      rows.closest(".table-wrap").hidden = !rows.children.length;
-      if (none) none.hidden = !!rows.children.length;
+      var ask = askBox(prefix), shown = shownRows(prefix);
+      if (firstRun && shown.length) ask.value = "1";        // rows on the page when it opens
+      var open = ask.value === "1";
+      document.getElementById(prefix + "-rows").closest(".table-wrap").hidden = !open || !shown.length;
+      form.querySelector('[data-add="' + prefix + '"]').hidden = !open;
     });
   }
-
-  // ---- 10 Killed, 11 Injured, 12 Severity: counted from the people entered -----------
-  // Same rule as checks.py: drivers (40), passengers (49) and pedestrians (55).
-  var killed = $("killed"), injured = $("injured"), severity = $("severity");
-  [killed, injured, severity].forEach(function (el) {
-    if (!el) return;
-    el.classList.add("auto");
-    el.tabIndex = -1;
-    if (el.tagName === "INPUT") el.readOnly = true;
-  });
-  function countPeople() {
-    var sevs = [];
-    activeVehicles().forEach(function (card) {
-      var v = card.querySelector('[name$="-driver_injury"]').value;
-      if (v === "1" || v === "2" || v === "3") sevs.push(Number(v));
+  function rowHasDetails(row) {
+    return Array.prototype.some.call(row.querySelectorAll("input, select"), function (el) {
+      return el.type !== "hidden" && el.type !== "checkbox" && el.value !== "";
     });
-    ["passengers", "pedestrians"].forEach(function (prefix) {
-      Array.prototype.forEach.call(document.getElementById(prefix + "-rows").children, function (row) {
-        if (isDeleted(row)) return;
-        var v = row.querySelector('[name$="-severity"]').value;
-        if (v) sevs.push(Number(v));
+  }
+  function answerPeople(prefix) {
+    var ask = askBox(prefix);
+    var all = Array.prototype.slice.call(document.getElementById(prefix + "-rows").children);
+    if (ask.value === "1") {
+      all.forEach(function (row) {                  // Yes again: bring back rows hidden by No
+        var del = row.querySelector('input[name$="-DELETE"]');
+        if (row.hidden && del) { del.checked = false; row.hidden = false; }
       });
-    });
-    var fatal = sevs.filter(function (s) { return s === 1; }).length;
-    killed.value = fatal;
-    injured.value = sevs.length - fatal;
-    severity.value = sevs.length ? Math.min.apply(null, sevs) : 4;
+      if (!shownRows(prefix).length) addRow(prefix);
+    } else if (shownRows(prefix).length) {
+      var shown = shownRows(prefix);
+      if (shown.some(rowHasDetails) && !confirm("Remove the " + shown.length + " " +
+          prefix.replace(/s$/, "") + " row(s)? Details already entered will be lost.")) {
+        ask.value = "1";
+      } else {
+        shown.forEach(function (row) {
+          var del = row.querySelector('input[name$="-DELETE"]');
+          if (del) { del.checked = true; row.hidden = true; } else row.remove();
+        });
+        reindex(prefix);
+      }
+    }
+    showTables();
+  }
+  ["passengers", "pedestrians"].forEach(function (prefix) {
+    askBox(prefix).addEventListener("change", function () { answerPeople(prefix); });
+  });
+
+  // ---- 10 Killed, 11 Injured, 12 Severity: typed, the rest filled in ---------------
+  // With the number of casualties known, 10 Killed gives 11 Injured (the rest).
+  // 12 Severity follows when it can only be one thing: 1 if anyone died, 4 if no one
+  // was hurt; with only injured people it is 2 or 3, which the person chooses.
+  var killed = $("killed"), injured = $("injured"), severity = $("severity");
+  var numCasualties = $("num_casualties");
+  function int(el) { var n = parseInt(el && el.value, 10); return isNaN(n) ? null : n; }
+  function fitSeverity() {
+    if (!severity) return;
+    var k = int(killed) || 0, i = int(injured) || 0;
+    if (k > 0) severity.value = "1";
+    else if (i > 0) { if (severity.value === "1" || severity.value === "4") severity.value = ""; }
+    else if (int(killed) !== null || int(injured) !== null) severity.value = "4";
+  }
+  function fromCasualties() {
+    var n = int(numCasualties);
+    if (n !== null && killed && injured) {
+      if (n === 0) { killed.value = 0; injured.value = 0; }
+      else if (int(killed) !== null && int(killed) <= n) injured.value = n - int(killed);
+    }
+    fitSeverity();
+  }
+  if (killed && injured) {
+    killed.addEventListener("change", fromCasualties);
+    injured.addEventListener("change", fitSeverity);
+    if (numCasualties) numCasualties.addEventListener("change", fromCasualties);
   }
 
   // 25 "Hit Pedestrian": open a pedestrian row straight away if there is none.
   var collision = $("collision_type");
   if (collision) {
     collision.addEventListener("change", function () {
-      if (collision.value === "9" && !document.getElementById("pedestrians-rows").children.length) {
-        addRow("pedestrians");
+      if (collision.value === "9" && askBox("pedestrians").value !== "1") {
+        askBox("pedestrians").value = "1";
+        answerPeople("pedestrians");
       }
     });
   }
@@ -568,7 +609,6 @@
   });
 
   // ---- No. of casualties: how many of them are entered so far ------------------------
-  var numCasualties = $("num_casualties");
   var casualtyNote = null;
   function showCasualtyCount() {
     if (!numCasualties || !killed || !injured) return;
@@ -577,18 +617,16 @@
       numCasualties.closest(".field").appendChild(casualtyNote);
     }
     var wanted = parseInt(numCasualties.value, 10);
-    var entered = (Number(killed.value) || 0) + (Number(injured.value) || 0);
-    casualtyNote.hidden = isNaN(wanted);
-    casualtyNote.className = entered === wanted ? "ok-note" : "muted";
-    casualtyNote.textContent = entered === wanted ? "All " + wanted + " entered." :
-      entered + " of " + wanted + " entered so far (drivers in the vehicle sections, " +
-      "passengers and pedestrians in their tables).";
+    var k = int(killed), i = int(injured), sum = (k || 0) + (i || 0);
+    casualtyNote.hidden = isNaN(wanted) || (k === null && i === null);
+    casualtyNote.className = sum === wanted ? "ok-note" : "err";
+    casualtyNote.textContent = sum === wanted ? "10 Killed and 11 Injured add up to " + wanted + "." :
+      "10 Killed (" + (k || 0) + ") and 11 Injured (" + (i || 0) + ") add up to " + sum + ", not " + wanted + ".";
   }
 
   function refresh(firstRun) {
     applyAllRules(firstRun === true);
-    showTables();
-    if (killed && injured && severity) countPeople();
+    showTables(firstRun === true);
     showCasualtyCount();
   }
   form.addEventListener("change", function (ev) {
@@ -620,7 +658,8 @@
                 !(c >= 0) ? "Type the number of people killed or injured (0 if none)." : "";
       if (bad) { ev.preventDefault(); fqErr.textContent = bad; fqErr.hidden = false; return; }
       if (numVehicles) { numVehicles.value = v; syncVehicles(v); }
-      if (numCasualties) numCasualties.value = c;
+      if (numCasualties) { numCasualties.value = c; fromCasualties(); }
+      if (c === 0) ["passengers", "pedestrians"].forEach(function (p) { askBox(p).value = "2"; });
       refresh();
     });
     // Enter in the first box moves to the second instead of starting.

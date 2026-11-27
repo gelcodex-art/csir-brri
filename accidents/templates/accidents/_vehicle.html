@@ -9,7 +9,7 @@
   <div class="fields">
     {% for field in f.visible_fields %}{% if field.name != 'DELETE' %}
       {% if field.name == 'vehicle_type' %}<div class="subhead">The vehicle</div>{% endif %}
-      {% if field.name == 'driver_name' %}<div class="subhead">The driver / rider <span class="muted" data-driver-note hidden>&middot; not needed for an unknown vehicle</span></div>{% endif %}
+      {% if field.name == 'driver_sex' %}<div class="subhead">The driver / rider <span class="muted" data-driver-note hidden>&middot; not needed for an unknown vehicle</span></div>{% endif %}
       {% include "accidents/_field.html" %}
     {% endif %}{% endfor %}
   </div>

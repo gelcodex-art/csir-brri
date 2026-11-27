@@ -116,6 +116,11 @@ class DayMonthYearField(forms.DateField):
         return day
 
 
+# Not asked when entering a report (to make entry faster). Values already saved,
+# e.g. from an import, are kept and still shown on the report page.
+HIDDEN_ON_FORM = ["speed_limit"]
+
+
 class AccidentForm(forms.ModelForm):
     new_police_station = forms.CharField(
         label="Station not in the list? Type its name", max_length=120, required=False,
@@ -141,6 +146,8 @@ class AccidentForm(forms.ModelForm):
     num_casualties = forms.IntegerField(
         label="No. of casualties (killed or injured)", min_value=0, max_value=500, required=False,
         help_text="Drivers, passengers and pedestrians killed or injured. 0 if no one was hurt.")
+
+    HIDDEN_ON_FORM = HIDDEN_ON_FORM
 
     # Sections follow the paper form. The vehicle, passenger and pedestrian
     # tables (29-58) are shown between SECTIONS[:7] and SECTIONS[7:].
@@ -174,7 +181,7 @@ class AccidentForm(forms.ModelForm):
         model = Accident
         # District and town are not entered: the district is worked out from the map pin.
         exclude = ["client_uuid", "status", "analyst_notes", "created_by", "reviewed_by",
-                   "district", "town"]
+                   "district", "town", *HIDDEN_ON_FORM]
         field_classes = {"accident_date": DayMonthYearField}
         labels = {"accident_date": "5-7 Date of accident", "site_location_text": "Describe the place"}
         help_texts = {"site_location_text": "The landmark or junction as the police wrote it, "
@@ -198,14 +205,14 @@ class AccidentForm(forms.ModelForm):
         self.fields["accident_date"].help_text = "Day, month, year. You can type 181225 or 18122025."
         self.fields["day_of_week_display"].widget.attrs.update(
             {"readonly": True, "tabindex": "-1", "placeholder": "Set from the date"})
-        # 10-12 are counted by the page from the drivers, passengers and
-        # pedestrians entered (app.js); checks.py still verifies them on save.
-        counted = "Counted automatically from the people you enter below."
+        # 10-12 are typed from the report; the page fills in what follows from the
+        # number of casualties (app.js). checks.py verifies them on save.
         if self.instance.pk and not self.is_bound:
             self.initial["num_casualties"] = (self.instance.killed or 0) + (self.instance.injured or 0)
-        self.fields["killed"].help_text = counted
-        self.fields["injured"].help_text = counted
-        self.fields["severity"].help_text = "Worked out automatically from the people you enter below."
+        self.fields["killed"].help_text = "How many of the casualties died."
+        self.fields["injured"].help_text = "Filled in from the number of casualties; change it if needed."
+        self.fields["severity"].help_text = ("Chosen for you when someone was killed (1) or no one was "
+                                             "hurt (4). Otherwise choose 2 or 3.")
         self.fields["bridge_river_name"].label = "15 Bridge - name of the river"
         self.fields["collision_code"].help_text = ("From the coding manual. The first digit is the kind "
                                                    "of collision (1 pedestrian, 4 head on, 5 rear end...).")
@@ -259,7 +266,7 @@ class AccidentForm(forms.ModelForm):
         return {names[n]: cb.town_code_choices(n) for n in cb.TOWN_CODES if n in names}
 
     def _section_list(self, specs):
-        return [(title, [self[n] for n in names]) for title, names in specs]
+        return [(title, [self[n] for n in names if n in self.fields]) for title, names in specs]
 
     def location_section(self):
         return self.LOCATION_SECTION
@@ -380,11 +387,8 @@ class _RowForm(forms.ModelForm):
 class VehicleForm(_RowForm):
     class Meta:
         model = Vehicle
-        exclude = ["accident"]
-        widgets = {
-            "licence_issue_date": forms.DateInput(attrs={"type": "date"}),
-            "licence_expiry_date": forms.DateInput(attrs={"type": "date"}),
-        }
+        # Not asked when entering (saved values are kept and shown on the report page).
+        exclude = ["accident", "driver_name", "licence_issue_date", "licence_expiry_date"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -405,14 +409,13 @@ class VehicleForm(_RowForm):
 class PassengerForm(_RowForm):
     class Meta:
         model = PassengerCasualty
-        exclude = ["accident"]
-        widgets = {"helmet_belt": forms.NullBooleanSelect()}
+        exclude = ["accident", "helmet_belt"]       # not asked when entering
 
 
 class PedestrianForm(_RowForm):
     class Meta:
         model = PedestrianCasualty
-        exclude = ["accident"]
+        exclude = ["accident", "nationality"]       # not asked when entering
         widgets = {"std": forms.NullBooleanSelect()}
 
 

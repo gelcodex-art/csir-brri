@@ -683,3 +683,7 @@ body.auth main { padding: 0; display: grid; grid-template-columns: minmax(0, 1.0
 .first-questions .inp { width: 100%; box-sizing: border-box; }
 .first-questions .actions { margin-top: 18px; }
 .ok-note { color: var(--ok-ink); margin: 4px 0 0; font-size: .9em; }
+
+/* "Was any passenger / pedestrian killed or injured?" above the casualty tables */
+.ask-people { max-width: 340px; margin: 4px 0 12px; }
+.btn[hidden] { display: none; }

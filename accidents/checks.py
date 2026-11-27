@@ -83,42 +83,43 @@ def check_report(form, vfs, pfs, dfs):
             err(f"Pedestrian row {i + 1}: 52 Veh no. is {vn}, but there are only {n_veh} vehicle(s).",
                 f"id_pedestrians-{i}-vehicle_no")
 
-    # ---- 10 killed / 11 injured / 12 severity vs the people entered --------------------
+    # ---- 10 killed / 11 injured / 12 severity --------------------------------------
+    # 10-12 are typed from the report. The people entered below (40 Driver injury,
+    # 49 and 55 Severity) may be fewer - not everyone has to be entered in detail -
+    # but they cannot be more, or more serious, than 10-12 say.
     sevs = [v.get("driver_injury") for _, v in vehicles if v.get("driver_injury") in (1, 2, 3)]
     sevs += [p.get("severity") for _, p in passengers if p.get("severity")]
     sevs += [p.get("severity") for _, p in pedestrians if p.get("severity")]
     fatal, hurt = sevs.count(1), len(sevs) - sevs.count(1)
-    killed, injured, severity = d.get("killed"), d.get("injured"), d.get("severity")
+    killed, injured, severity = d.get("killed") or 0, d.get("injured") or 0, d.get("severity")
     where = "(40 Driver injury, 49 Passenger severity, 55 Pedestrian severity)"
 
-    if killed is not None and killed != fatal:
-        err(f"10 No. killed is {killed}, but {fatal} person(s) are marked Fatal {where}.", "id_killed")
-    if injured is not None and injured != hurt:
-        err(f"11 No. injured is {injured}, but {hurt} person(s) are marked injured or "
-            f"hospitalised {where}.", "id_injured")
-
     expected_people = d.get("num_casualties")
-    if expected_people is not None and expected_people != len(sevs):
-        warn(f"No. of casualties says {expected_people}, but {len(sevs)} person(s) killed or injured "
-             f"are entered {where}. Add the missing people or correct the number.", "id_num_casualties")
+    if expected_people is not None and expected_people != killed + injured:
+        warn(f"No. of casualties says {expected_people}, but 10 killed ({killed}) and 11 injured "
+             f"({injured}) add up to {killed + injured}.", "id_num_casualties")
+    if fatal > killed:
+        warn(f"10 No. killed is {killed}, but {fatal} person(s) are marked Fatal {where}.", "id_killed")
+    if hurt > injured:
+        warn(f"11 No. injured is {injured}, but {hurt} person(s) are marked injured or "
+             f"hospitalised {where}.", "id_injured")
 
     if severity is None:
         err("12 Accident severity is not filled in.", "id_severity")
     else:
         if killed:
-            expected = 1
-        elif sevs:
-            expected = min(sevs)
+            allowed, reason = {1}, f"10 says {killed} killed"
         elif injured:
-            expected = None          # injured count but no casualty rows: counts error covers it
+            allowed, reason = {2, 3}, f"no one was killed and 11 says {injured} injured"
         else:
-            expected = 4
-        if expected is not None and severity != expected:
-            reason = (f"10 says {killed} killed" if expected == 1 and killed else
-                      "no one was killed or injured" if expected == 4 else
-                      f"the most serious casualty entered is {SEV_NAME[expected][4:]}")
-            err(f"12 Accident severity is {SEV_NAME[severity]}, but it should be "
-                f"{SEV_NAME[expected]} because {reason}.", "id_severity")
+            allowed, reason = {4}, "10 and 11 say no one was killed or injured"
+        if severity not in allowed:
+            should = " or ".join(SEV_NAME[x] for x in sorted(allowed))
+            err(f"12 Accident severity is {SEV_NAME[severity]}, but it should be {should} "
+                f"because {reason}.", "id_severity")
+        elif sevs and min(sevs) < severity:
+            err(f"12 Accident severity is {SEV_NAME[severity]}, but a person entered below is "
+                f"{SEV_NAME[min(sevs)][4:]} {where}.", "id_severity")
 
     # ---- Commonly forgotten fields (warnings) ---------------------------------------
     for field, label in [("accident_time", "9 Time"), ("weather", "13 Weather"),

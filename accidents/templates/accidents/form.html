@@ -69,7 +69,15 @@
       <button type="button" class="btn ghost small" data-add="passengers">+ Add passenger</button>
     </div>
     {{ pfs.management_form }}
-    <p class="none-yet" data-none="passengers">No passenger was killed or injured? Leave this empty. Otherwise click <strong>Add passenger</strong>, once for each one.</p>
+    {# A question first: the table opens only when the answer is Yes (app.js). Not saved itself. #}
+    <div class="field ask-people" data-ask="passengers">
+      <label for="ask-passengers">Was any passenger killed or injured?</label>
+      <select class="inp" id="ask-passengers">
+        <option value="">Select...</option>
+        <option value="1">1 - Yes</option>
+        <option value="2">2 - No</option>
+      </select>
+    </div>
     <div class="table-wrap">
       <table class="rowtable">
         <thead><tr>{% for fld in pfs.empty_form.visible_fields %}{% if fld.name != 'DELETE' %}<th>{{ fld.label }}</th>{% endif %}{% endfor %}<th></th></tr></thead>
@@ -88,7 +96,15 @@
       <button type="button" class="btn ghost small" data-add="pedestrians">+ Add pedestrian</button>
     </div>
     {{ dfs.management_form }}
-    <p class="none-yet" data-none="pedestrians">No pedestrian was killed or injured? Leave this empty. Otherwise click <strong>Add pedestrian</strong>, once for each one.</p>
+    {# A question first: the table opens only when the answer is Yes (app.js). Not saved itself. #}
+    <div class="field ask-people" data-ask="pedestrians">
+      <label for="ask-pedestrians">Was any pedestrian killed or injured?</label>
+      <select class="inp" id="ask-pedestrians">
+        <option value="">Select...</option>
+        <option value="1">1 - Yes</option>
+        <option value="2">2 - No</option>
+      </select>
+    </div>
     <div class="table-wrap">
       <table class="rowtable">
         <thead><tr>{% for fld in dfs.empty_form.visible_fields %}{% if fld.name != 'DELETE' %}<th>{{ fld.label }}</th>{% endif %}{% endfor %}<th></th></tr></thead>
@@ -134,7 +150,7 @@
 {% endblock %}
 {% block scripts %}
 <script src="{% static 'accidents/datebox.js' %}?v=1"></script>
-<script src="{% static 'accidents/app.js' %}?v=23"></script>
+<script src="{% static 'accidents/app.js' %}?v=24"></script>
 {# Map for the site location. "Detailed map" (street names, churches, fuel stations) needs MapLibre. #}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" crossorigin="anonymous"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.js" crossorigin="anonymous"></script>
