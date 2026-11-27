@@ -298,8 +298,8 @@
              "5 - Friday", "6 - Saturday"];
   var accDate = $("accident_date"), dow = $("day_of_week_display");
   function updateDayOfWeek() {
-    var p = (accDate.value || "").split("-").map(Number);       // "YYYY-MM-DD"
-    dow.value = p.length === 3 && p[0] ? DOW[new Date(p[0], p[1] - 1, p[2]).getDay()] : "";
+    var p = window.readDayMonthYear ? window.readDayMonthYear(accDate.value) : null;   // [y, m, d]
+    dow.value = p ? DOW[new Date(p[0], p[1] - 1, p[2]).getDay()] : "";
   }
   if (accDate && dow) {
     accDate.addEventListener("change", updateDayOfWeek);

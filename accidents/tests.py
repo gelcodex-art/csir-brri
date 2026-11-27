@@ -461,6 +461,25 @@ class AccidentFlowTests(TestCase):
         self.assertContains(page, 'name="date_from" value="02/11/2026" placeholder="dd/mm/yyyy"')
         self.assertNotContains(page, 'type="date" name=')
 
+    def test_accident_date_typed_as_digits(self):
+        from .analysis import parse_date
+        from datetime import date
+        self.assertEqual(parse_date("181225"), date(2025, 12, 18))
+        self.assertEqual(parse_date("18122025"), date(2025, 12, 18))
+        self.assertEqual(parse_date("18 12 2025"), date(2025, 12, 18))
+        self.assertEqual(parse_date("010195"), date(1995, 1, 1))              # two digits: 1900s if not near now
+        self.assertIsNone(parse_date("321225"))
+        page = self.client.get("/accidents/new/")
+        self.assertContains(page, 'placeholder="dd/mm/yyyy"')
+        self.assertNotContains(page, 'type="date" name="accident_date"')
+        self.client.post("/accidents/new/", self.payload(accident_date="02112026"))
+        a = Accident.objects.get()
+        self.assertEqual(a.accident_date, date(2026, 11, 2))
+        page = self.client.get(f"/accidents/{a.pk}/edit/")
+        self.assertContains(page, 'name="accident_date" value="02/11/2026"')
+        r = self.client.post("/accidents/new/", self.payload(accident_date="31/02/2026"))
+        self.assertContains(r, "Type the date as day/month/year")
+
     def test_analysis_many_columns_are_folded(self):
         from . import analysis
         keys, folded = analysis._fold(list(range(20)), {k: k for k in range(20)}, 12)
@@ -631,7 +650,7 @@ class AccidentFlowTests(TestCase):
         self.assertEqual(a.get_day_of_week_display(), "6 - Saturday")
         page = self.client.get(f"/accidents/{a.pk}/edit/")
         f = page.context["form"]
-        self.assertIn('value="2026-11-07"', str(f["accident_date"]))
+        self.assertIn('value="07/11/2026"', str(f["accident_date"]))
         self.assertEqual(f["day_of_week_display"].value(), "6 - Saturday")
         self.assertContains(self.client.get(f"/accidents/{a.pk}/"), "6 - Saturday")
 

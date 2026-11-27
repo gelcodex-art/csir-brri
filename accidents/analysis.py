@@ -328,13 +328,18 @@ def variables_for(count):
 
 
 def parse_date(text):
-    """A date typed as day/month/year (31/12/2025) or as yyyy-mm-dd; None if neither."""
+    """A date typed as day/month/year: 18/12/2025, 18-12-25, 18 12 2025, or the digits
+    alone (181225, 18122025). Also yyyy-mm-dd. None if it is none of these.
+    A two-digit year is this century up to next year, otherwise the last (95 -> 1995)."""
     text = (text or "").strip()
-    m = re.fullmatch(r"(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2}|\d{4})", text)
+    m = (re.fullmatch(r"(\d{1,2})[/.\- ](\d{1,2})[/.\- ](\d{2}|\d{4})", text) or
+         re.fullmatch(r"(\d{2})(\d{2})(\d{2}|\d{4})", text))
     try:
         if m:
             day, month, year = (int(x) for x in m.groups())
-            return date(year + 2000 if year < 100 else year, month, day)
+            if len(m.group(3)) == 2:
+                year += 2000 if year <= date.today().year % 100 + 1 else 1900
+            return date(year, month, day)
         return date.fromisoformat(text)
     except ValueError:
         return None

@@ -8,8 +8,10 @@ from django.conf import settings
 from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth.models import User
 from django.forms import inlineformset_factory
+from django.utils.safestring import mark_safe
 
 from . import codebook as cb
+from .analysis import parse_date
 from . import ghana_grid
 from . import station_codes as sc
 from .importer import _full_year, _split_ref, plain_number
@@ -78,6 +80,42 @@ class FirstAdminForm(UserCreationForm):
         return user
 
 
+class DateBoxInput(forms.TextInput):
+    """A date typed as dd/mm/yyyy, with a calendar button (same box as the filters; datebox.js)."""
+
+    def __init__(self, attrs=None):
+        super().__init__({"placeholder": "dd/mm/yyyy", "inputmode": "numeric", "autocomplete": "off",
+                          "maxlength": "10", **(attrs or {})})
+
+    def format_value(self, value):
+        return value.strftime("%d/%m/%Y") if isinstance(value, date) else value
+
+    def render(self, name, value, attrs=None, renderer=None):
+        box = super().render(name, value, attrs, renderer)
+        label = "Choose the date from a calendar"
+        return mark_safe(
+            f'<span class="datebox">{box}<button type="button" class="cal" aria-label="{label}" '
+            'tabindex="-1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" '
+            'width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></button>'
+            '<input type="date" class="cal-native" tabindex="-1" aria-hidden="true"></span>')
+
+
+class DayMonthYearField(forms.DateField):
+    """Day/month/year in any of the ways people type it: 18/12/2025, 18-12-25, 181225, 18122025."""
+    widget = DateBoxInput
+
+    def to_python(self, value):
+        if value in self.empty_values:
+            return None
+        if isinstance(value, date):
+            return value
+        day = parse_date(str(value))
+        if day is None:
+            raise forms.ValidationError("Type the date as day/month/year, for example 18/12/2025 "
+                                        "or 181225.", code="invalid")
+        return day
+
+
 class AccidentForm(forms.ModelForm):
     new_police_station = forms.CharField(
         label="Station not in the list? Type its name", max_length=120, required=False,
@@ -137,6 +175,7 @@ class AccidentForm(forms.ModelForm):
         # District and town are not entered: the district is worked out from the map pin.
         exclude = ["client_uuid", "status", "analyst_notes", "created_by", "reviewed_by",
                    "district", "town"]
+        field_classes = {"accident_date": DayMonthYearField}
         labels = {"accident_date": "5-7 Date of accident", "site_location_text": "Describe the place"}
         help_texts = {"site_location_text": "The landmark or junction as the police wrote it, "
                                             "e.g. Tech Roundabout, or 200 m past Ejisu junction "
@@ -146,8 +185,6 @@ class AccidentForm(forms.ModelForm):
             # type 64 X / 65 Y on the Ghana National Grid; the page keeps them in step.
             "latitude": forms.HiddenInput(),
             "longitude": forms.HiddenInput(),
-            "accident_date": forms.DateInput(attrs={"type": "date", "min": "1990-01-01"},
-                                             format="%Y-%m-%d"),
             "accident_time": forms.TimeInput(attrs={"type": "time"}),
         }
 
@@ -156,7 +193,9 @@ class AccidentForm(forms.ModelForm):
         _style(self)
         if self.instance.accident_date:
             self.initial["day_of_week_display"] = self.instance.get_day_of_week_display() or ""
-        self.fields["accident_date"].widget.attrs["max"] = date.today().isoformat()
+        self.fields["accident_date"].widget.attrs.update(
+            {"data-min": "1990-01-01", "data-max": date.today().isoformat()})
+        self.fields["accident_date"].help_text = "Day, month, year. You can type 181225 or 18122025."
         self.fields["day_of_week_display"].widget.attrs.update(
             {"readonly": True, "tabindex": "-1", "placeholder": "Set from the date"})
         # 10-12 are counted by the page from the drivers, passengers and
