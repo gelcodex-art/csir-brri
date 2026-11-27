@@ -10,6 +10,8 @@
   if (!form) return;
 
   var $ = function (name) { return form.querySelector('[name="' + name + '"]'); };
+  // Boxes filled in by the answer just typed (Enter then skips them, see "Fast entry").
+  var filledNow = new Set();
 
   // ---- 2-3 Region -> police station dropdown, from /api/locations.json ------------
   // Stations: [id, region_id, district_id, name, kind, lat, lng, codes ("02041 12001")]
@@ -103,6 +105,7 @@
     }
     station.value = String(s[0]);
     newStation.value = "";
+    filledNow.add(region); filledNow.add(station);
     station.dispatchEvent(new Event("change", { bubbles: true }));
     stationCode.value = code;
     sayCode(s[3]);
@@ -474,6 +477,7 @@
       if (!m) return;
       repNo.value = m[1].trim();
       repYear.value = fullYear(m[2]);
+      filledNow.add(repYear);
     });
     repYear.addEventListener("change", function () {
       if (/^\d{1,2}$/.test(repYear.value.trim())) repYear.value = fullYear(repYear.value);
@@ -594,18 +598,45 @@
     if (el.tagName === "TEXTAREA" || el.tagName === "BUTTON" || /^(submit|button|file)$/.test(el.type)) return;
     if (!/^(INPUT|SELECT)$/.test(el.tagName)) return;
     ev.preventDefault();                                   // never save the report from Enter
+    // Boxes the answer fills in for you are skipped: "245/25" fills 1 Report year,
+    // a station code fills 2 Region and 3 Police station. So note every box first.
+    var before = new Map();
+    entryBoxes().forEach(function (b) { before.set(b, b.value); });
+    filledNow.clear();
     if (el.tagName === "SELECT") el._code = "";
     // Typed boxes (station code, number of vehicles) act on "change": run it now,
     // so the next box is worked out after any boxes it opens or fills.
     else if (/^(text|number|tel|search)$/.test(el.type)) el.dispatchEvent(new Event("change", { bubbles: true }));
     setTimeout(function () {             // after the change: follow-up boxes may have appeared
       var boxes = entryBoxes();
-      var next = boxes[boxes.indexOf(el) + 1];
+      var next = null;
+      for (var i = boxes.indexOf(el) + 1; i < boxes.length; i++) {
+        var b = boxes[i];
+        var filledForYou = filledNow.has(b) ||
+                           (before.has(b) && b.value !== "" && b.value !== before.get(b));
+        if (!filledForYou) { next = b; break; }
+      }
       if (!next) next = form.querySelector('.sticky-actions button[type="submit"]');
       if (!next) return;
-      next.focus();
+      next.focus({ preventScroll: true });
+      keepInView(next, true);
       if (next.select && next.tagName === "INPUT" && /^(text|number|search|tel)$/.test(next.type)) next.select();
     }, 0);
+  });
+
+  // ---- Keep the box being filled in the middle of the screen -------------------------
+  // While entering (Enter, Tab or a click), the page scrolls so the box is never hidden
+  // under the top bar or the "Save report" bar, nor stuck at the bottom edge.
+  function keepInView(el, always) {
+    if (!el.getBoundingClientRect || el.closest(".sticky-actions")) return;
+    var r = el.getBoundingClientRect(), h = window.innerHeight;
+    if (always ? (r.top < h * 0.25 || r.bottom > h * 0.6) : (r.top < 90 || r.bottom > h - 120)) {
+      el.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+  }
+  form.addEventListener("focusin", function (ev) {
+    var el = ev.target;
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && el.type !== "hidden") keepInView(el, false);
   });
 
   // ---- No. of casualties: how many of them are entered so far ------------------------
