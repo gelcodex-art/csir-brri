@@ -485,6 +485,88 @@
     if (/-registration_code$/.test(ev.target.name || "")) delete ev.target.dataset.auto;
   });
 
+  // ---- Fast entry: type the code, press Enter for the next box -----------------------
+  // On a coded dropdown ("3 - Rain", "51 - ...", "0101 - Kumasi", "AS1 - ...") typing the
+  // code picks that option, also codes of more than one digit. Enter never saves the
+  // report: it moves to the next box that is shown (after the last one, to "Save report").
+  var CODE_WAIT = 1500;           // ms between key presses before a new code is started
+  function codeOf(opt) {
+    var m = /^\s*([0-9A-Za-z]+)\s+-\s/.exec(opt.text);
+    return m ? m[1].toUpperCase() : "";
+  }
+  function codeNoteFor(sel, text) {
+    var box = sel.closest(".field, td") || sel.parentElement;
+    var note = box.querySelector(".typed-code");
+    if (!note) {
+      note = document.createElement("p");
+      note.className = "err typed-code";
+      box.appendChild(note);
+    }
+    note.textContent = text;
+    note.hidden = !text;
+  }
+  function pickCode(sel, typed) {
+    var opts = Array.prototype.filter.call(sel.options, function (o) { return o.value !== "" && codeOf(o); });
+    var hit = opts.filter(function (o) { return codeOf(o) === typed; })[0] ||
+              opts.filter(function (o) { return codeOf(o).indexOf(typed) === 0; })[0];
+    if (!hit) { codeNoteFor(sel, "No code " + typed + " in this list."); return; }
+    codeNoteFor(sel, "");
+    if (sel.value !== hit.value) {
+      sel.value = hit.value;
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  }
+  form.addEventListener("keydown", function (ev) {
+    var sel = ev.target;
+    if (sel.tagName !== "SELECT" || ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    if (!Array.prototype.some.call(sel.options, codeOf)) return;      // e.g. Yes/No: browser default
+    var now = Date.now();
+    if (now - (sel._codeAt || 0) > CODE_WAIT) sel._code = "";
+    if (/^[0-9A-Za-z]$/.test(ev.key)) {
+      ev.preventDefault();
+      sel._code = (sel._code || "") + ev.key.toUpperCase();
+    } else if (ev.key === "Backspace" && sel._code) {
+      ev.preventDefault();
+      sel._code = sel._code.slice(0, -1);
+      if (!sel._code) { codeNoteFor(sel, ""); return; }
+    } else {
+      return;
+    }
+    sel._codeAt = now;
+    pickCode(sel, sel._code);
+  });
+  form.addEventListener("focusin", function (ev) {
+    if (ev.target.tagName === "SELECT") ev.target._code = "";
+  });
+
+  function isShown(el) {
+    return !el.disabled && !el.readOnly && el.tabIndex >= 0 && el.getClientRects().length > 0;
+  }
+  function entryBoxes() {
+    return Array.prototype.filter.call(form.querySelectorAll("input, select, textarea"), function (el) {
+      return !/^(hidden|checkbox|radio|file|submit|button)$/.test(el.type) && isShown(el);
+    });
+  }
+  form.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Enter" || ev.defaultPrevented || ev.shiftKey || ev.ctrlKey || ev.altKey) return;
+    var el = ev.target;
+    if (el.tagName === "TEXTAREA" || el.tagName === "BUTTON" || /^(submit|button|file)$/.test(el.type)) return;
+    if (!/^(INPUT|SELECT)$/.test(el.tagName)) return;
+    ev.preventDefault();                                   // never save the report from Enter
+    if (el.tagName === "SELECT") el._code = "";
+    // Typed boxes (station code, number of vehicles) act on "change": run it now,
+    // so the next box is worked out after any boxes it opens or fills.
+    else if (/^(text|number|tel|search)$/.test(el.type)) el.dispatchEvent(new Event("change", { bubbles: true }));
+    setTimeout(function () {             // after the change: follow-up boxes may have appeared
+      var boxes = entryBoxes();
+      var next = boxes[boxes.indexOf(el) + 1];
+      if (!next) next = form.querySelector('.sticky-actions button[type="submit"]');
+      if (!next) return;
+      next.focus();
+      if (next.select && next.tagName === "INPUT" && /^(text|number|search|tel)$/.test(next.type)) next.select();
+    }, 0);
+  });
+
   function refresh(firstRun) {
     applyAllRules(firstRun === true);
     showTables();
