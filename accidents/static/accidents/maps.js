@@ -337,6 +337,20 @@ window.BRRIMap = (function () {
     }).catch(function () { return null; });
   }
 
+  /** Resolves to the region (database id) as {bbox: [west, south, east, north],
+   *  contains(lat, lng)}, or null if its outline is not known. */
+  function regionShape(rid) {
+    return loadGeo("regions").then(function (gj) {
+      var f = gj.features.filter(function (x) { return String(x.properties.id) === String(rid); })[0];
+      if (!f) return null;
+      var b = L.geoJSON(f).getBounds();
+      return {
+        bbox: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()],
+        contains: function (lat, lng) { return contains(f.geometry, lng, lat); },
+      };
+    }).catch(function () { return null; });
+  }
+
   function distanceKm(a, b, c, d) {
     var R = 6371, toR = Math.PI / 180;
     var dLat = (c - a) * toR, dLng = (d - b) * toR;
@@ -345,5 +359,5 @@ window.BRRIMap = (function () {
     return 2 * R * Math.asin(Math.sqrt(h));
   }
 
-  return { create: create, districtAt: districtAt, distanceKm: distanceKm };
+  return { create: create, districtAt: districtAt, regionShape: regionShape, distanceKm: distanceKm };
 })();

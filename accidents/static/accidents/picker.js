@@ -266,8 +266,8 @@
       var whole = name.indexOf(q.toLowerCase()) === 0;
       var word = words.some(function (w) { return name === w || name.indexOf(w) === 0; });
       if (!whole && !word) continue;
+      if (rid && districtRegion[t[1]] !== rid) continue;      // only the region chosen in 2
       var d = BRRIMap.distanceKm(here[0], here[1], t[5], t[6]);
-      if (rid && districtRegion[t[1]] !== rid) d += 1000;     // other regions last
       hits.push({ kind: "town", tag: "Town", name: t[2], lat: t[5], lng: t[6], d: d,
                   sub: (districtNames[t[1]] || "") + ", " + (regionNames[districtRegion[t[1]]] || "") });
     }
@@ -281,8 +281,9 @@
     if (q.length < 3) { results.hidden = true; return; }
     var items = localTowns(q);
     show(items, "Searching...");
-    var here = near();
-    var pinned = fetch("/api/pins.json?q=" + encodeURIComponent(q), { credentials: "same-origin" })
+    var here = near(), rid = region.value;
+    var pinned = fetch("/api/pins.json?q=" + encodeURIComponent(q) + (rid ? "&region=" + rid : ""),
+                       { credentials: "same-origin" })
       .then(function (r) { return r.ok ? r.json() : { pins: [] }; })
       .then(function (d) {
         return d.pins.map(function (p) {
@@ -290,12 +291,21 @@
                    sub: "Report " + p.report + " - click to use the same spot" };
         });
       }).catch(function () { return []; });
-    // Photon: free OpenStreetMap place search, limited to Ghana, nearest results first.
-    var online = fetch("https://photon.komoot.io/api/?limit=6&bbox=-3.35,4.6,1.3,11.25&lat=" + here[0] +
-                       "&lon=" + here[1] + "&q=" + encodeURIComponent(q))
-      .then(function (r) { return r.ok ? r.json() : { features: [] }; })
+    // Photon: free OpenStreetMap place search, nearest results first. Limited to the
+    // region chosen in 2 (its outline), or to Ghana when no region is chosen yet.
+    var shape = rid ? BRRIMap.regionShape(rid) : Promise.resolve(null);
+    var online = shape.then(function (area) {
+      var bbox = area ? area.bbox.map(function (n) { return n.toFixed(4); }).join(",") : "-3.35,4.6,1.3,11.25";
+      return fetch("https://photon.komoot.io/api/?limit=" + (area ? 15 : 6) + "&bbox=" + bbox +
+                   "&lat=" + here[0] + "&lon=" + here[1] + "&q=" + encodeURIComponent(q))
+        .then(function (r) { return r.ok ? r.json() : { features: [] }; })
+        .then(function (d) { return { area: area, features: d.features }; });
+    })
       .then(function (d) {
-        return d.features.filter(function (f) { return f.properties.name; }).map(function (f) {
+        return d.features.filter(function (f) {
+          var c = f.geometry.coordinates;
+          return f.properties.name && (!d.area || d.area.contains(c[1], c[0]));
+        }).map(function (f) {
           var p = f.properties, c = f.geometry.coordinates;
           var km = BRRIMap.distanceKm(here[0], here[1], c[1], c[0]);
           return { kind: "place", tag: "Map", name: p.name, lat: c[1], lng: c[0], d: km,
@@ -306,9 +316,10 @@
     Promise.all([pinned, online]).then(function (r) {
       if (mine !== seq) return;
       var all = r[0].concat(items, r[1]);
+      var where = rid && regionNames[rid] ? " in " + regionNames[rid] + " region" : "";
       show(all, all.length
-        ? "Not the right place? Move the map yourself and click the spot."
-        : "Nothing found for \"" + q + "\". Move the map yourself and click the spot - it will be offered here next time.");
+        ? (where ? "Only places" + where + " are shown. " : "") + "Not the right place? Move the map yourself and click the spot."
+        : "Nothing found for \"" + q + "\"" + where + ". Move the map yourself and click the spot - it will be offered here next time.");
     });
   }
 

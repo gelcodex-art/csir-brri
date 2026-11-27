@@ -172,6 +172,10 @@ class AccidentFlowTests(TestCase):
         self.assertEqual(pins, [{"name": "Tech Roundabout", "lat": 6.674512, "lng": -1.571634,
                                  "report": "123/2026"}])
         self.assertEqual(self.client.get("/api/pins.json?q=te").json()["pins"], [])
+        # With a region chosen on the form, pins from other regions are not offered.
+        other = Region.objects.exclude(pk=a.region_id).first() or Region.objects.create(name="Volta")
+        self.assertEqual(len(self.client.get(f"/api/pins.json?q=tech&region={a.region_id}").json()["pins"]), 1)
+        self.assertEqual(self.client.get(f"/api/pins.json?q=tech&region={other.pk}").json()["pins"], [])
 
     def test_pin_must_be_complete_and_in_ghana(self):
         # 64-65 X/Y (Ghana National Grid, feet): both or neither, numbers, inside Ghana.

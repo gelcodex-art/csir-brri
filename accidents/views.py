@@ -528,13 +528,16 @@ def locations_api(request):
 
 @login_required
 def pins_api(request):
-    """Places pinned on earlier reports whose description matches ?q= (map search)."""
+    """Places pinned on earlier reports whose description matches ?q= (map search),
+    only in region ?region= when it is given."""
     q = (request.GET.get("q") or "").strip()
     pins, seen = [], set()
     if len(q) >= 3:
         rows = (Accident.objects.exclude(latitude=None).exclude(longitude=None)
-                .exclude(site_location_text="").filter(site_location_text__icontains=q)
-                .order_by("-updated_at")
+                .exclude(site_location_text="").filter(site_location_text__icontains=q))
+        if (request.GET.get("region") or "").isdigit():      # only the region chosen on the form
+            rows = rows.filter(region_id=int(request.GET["region"]))
+        rows = (rows.order_by("-updated_at")
                 .values_list("site_location_text", "latitude", "longitude",
                              "report_number", "report_year")[:40])
         for text, lat, lng, number, year in rows:
