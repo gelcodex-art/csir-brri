@@ -567,10 +567,29 @@
     }, 0);
   });
 
+  // ---- No. of casualties: how many of them are entered so far ------------------------
+  var numCasualties = $("num_casualties");
+  var casualtyNote = null;
+  function showCasualtyCount() {
+    if (!numCasualties || !killed || !injured) return;
+    if (!casualtyNote) {
+      casualtyNote = document.createElement("p");
+      numCasualties.closest(".field").appendChild(casualtyNote);
+    }
+    var wanted = parseInt(numCasualties.value, 10);
+    var entered = (Number(killed.value) || 0) + (Number(injured.value) || 0);
+    casualtyNote.hidden = isNaN(wanted);
+    casualtyNote.className = entered === wanted ? "ok-note" : "muted";
+    casualtyNote.textContent = entered === wanted ? "All " + wanted + " entered." :
+      entered + " of " + wanted + " entered so far (drivers in the vehicle sections, " +
+      "passengers and pedestrians in their tables).";
+  }
+
   function refresh(firstRun) {
     applyAllRules(firstRun === true);
     showTables();
     if (killed && injured && severity) countPeople();
+    showCasualtyCount();
   }
   form.addEventListener("change", function (ev) {
     // The question a follow-up depends on was changed: saved follow-ups may now be hidden.
@@ -585,4 +604,32 @@
   form.addEventListener("input", refresh);
   form.addEventListener("click", function () { setTimeout(refresh, 0); });   // add / remove rows
   refresh(true);
+
+  // ---- New report: ask the number of vehicles and casualties first ------------------
+  var fq = document.getElementById("first-questions");
+  if (fq && fq.showModal) {
+    var fqVeh = document.getElementById("fq-vehicles"), fqCas = document.getElementById("fq-casualties");
+    var fqErr = document.getElementById("fq-err");
+    var startAt = function () {
+      var first = $("report_number");
+      if (first) first.focus();
+    };
+    document.getElementById("fq-form").addEventListener("submit", function (ev) {
+      var v = parseInt(fqVeh.value, 10), c = parseInt(fqCas.value, 10);
+      var bad = !(v >= 1 && v <= MAX_VEHICLES) ? "Type the number of vehicles (1 to " + MAX_VEHICLES + ")." :
+                !(c >= 0) ? "Type the number of people killed or injured (0 if none)." : "";
+      if (bad) { ev.preventDefault(); fqErr.textContent = bad; fqErr.hidden = false; return; }
+      if (numVehicles) { numVehicles.value = v; syncVehicles(v); }
+      if (numCasualties) numCasualties.value = c;
+      refresh();
+    });
+    // Enter in the first box moves to the second instead of starting.
+    fqVeh.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter") { ev.preventDefault(); fqCas.focus(); fqCas.select(); }
+    });
+    document.getElementById("fq-skip").addEventListener("click", function () { fq.close(); });
+    fq.addEventListener("close", startAt);
+    fq.showModal();
+    fqVeh.focus();
+  }
 })();

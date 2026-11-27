@@ -141,6 +141,22 @@ class AccidentFlowTests(TestCase):
         r = self.client.post("/accidents/new/", data)
         self.assertContains(r, "28 Collision code 11 is a pedestrian accident")
 
+    def test_new_report_asks_vehicles_and_casualties_first(self):
+        r = self.client.get("/accidents/new/")
+        self.assertContains(r, 'id="first-questions"')
+        self.assertContains(r, "How many people were killed or injured?")
+
+    def test_casualty_count_must_match_the_people_entered(self):
+        # The payload enters 2 people killed or injured (a driver and a passenger).
+        data = self.payload(num_casualties="3")
+        del data["confirm_warnings"]
+        r = self.client.post("/accidents/new/", data)
+        self.assertContains(r, "No. of casualties says 3, but 2 person(s)")
+        self.assertFalse(Accident.objects.exists())
+        data["num_casualties"] = "2"
+        r = self.client.post("/accidents/new/", data)
+        self.assertNotContains(r, "No. of casualties says")
+
     # ---- Site location: the pin on the map -------------------------------------------
     def test_pin_is_saved_and_shown(self):
         self.client.post("/accidents/new/", self.payload(site_location_text="Tech Roundabout",

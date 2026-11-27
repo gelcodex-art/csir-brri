@@ -669,3 +669,17 @@ body.auth main { padding: 0; display: grid; grid-template-columns: minmax(0, 1.0
   body { background: #fff; }
   .card { box-shadow: none; break-inside: avoid; }
 }
+
+/* New report: "Before you start" pop-up (number of vehicles and casualties) */
+.first-questions {
+  border: 1px solid var(--border); border-radius: var(--radius); padding: 22px 24px;
+  background: var(--surface); color: var(--ink); box-shadow: var(--shadow-lg);
+  width: min(440px, calc(100vw - 32px));
+}
+.first-questions::backdrop { background: rgba(15, 28, 43, .45); }
+.first-questions h2 { margin: 0 0 4px; font-size: 1.15rem; }
+.first-questions p.muted { margin: 0 0 14px; }
+.first-questions label { display: block; font-weight: 600; margin: 12px 0 4px; }
+.first-questions .inp { width: 100%; box-sizing: border-box; }
+.first-questions .actions { margin-top: 18px; }
+.ok-note { color: var(--ok-ink); margin: 4px 0 0; font-size: .9em; }

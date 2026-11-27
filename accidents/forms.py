@@ -97,6 +97,13 @@ class AccidentForm(forms.ModelForm):
         label="8 Day of week", required=False, disabled=True,
         help_text="Filled in automatically from the date.")
 
+    # Asked first (pop-up on a new report, with 4 No. of vehicles): everyone killed or
+    # injured - drivers, passengers and pedestrians. Not stored: once the people are
+    # entered it equals 10 + 11. checks.py reminds if the people entered do not add up.
+    num_casualties = forms.IntegerField(
+        label="No. of casualties (killed or injured)", min_value=0, max_value=500, required=False,
+        help_text="Drivers, passengers and pedestrians killed or injured. 0 if no one was hurt.")
+
     # Sections follow the paper form. The vehicle, passenger and pedestrian
     # tables (29-58) are shown between SECTIONS[:7] and SECTIONS[7:].
     LOCATION_SECTION = "Site location"
@@ -107,7 +114,7 @@ class AccidentForm(forms.ModelForm):
         # Drawn by _location.html: the typed description plus the map pin.
         (LOCATION_SECTION, ["site_location_text", "latitude", "longitude"]),
         ("Vehicles, date & time (4-9)", ["num_vehicles", "accident_date", "day_of_week_display", "accident_time"]),
-        ("Casualties & severity (10-12)", ["killed", "injured", "severity"]),
+        ("Casualties & severity (10-12)", ["num_casualties", "killed", "injured", "severity"]),
         ("Road & conditions (13-22)", ["weather", "light_conditions", "road_description",
                                        "bridge_river_name", "road_surface_type", "shoulder_type",
                                        "shoulder_condition", "road_separation", "road_width_m",
@@ -123,7 +130,7 @@ class AccidentForm(forms.ModelForm):
     SECTIONS_BEFORE_PEOPLE = 7
     # Form-only fields -> what the record detail page shows instead.
     DETAIL_FIELDS = {"day_of_week_display": "day_of_week", "new_police_station": None,
-                     "station_code": None}
+                     "station_code": None, "num_casualties": None}
 
     class Meta:
         model = Accident
@@ -155,6 +162,8 @@ class AccidentForm(forms.ModelForm):
         # 10-12 are counted by the page from the drivers, passengers and
         # pedestrians entered (app.js); checks.py still verifies them on save.
         counted = "Counted automatically from the people you enter below."
+        if self.instance.pk and not self.is_bound:
+            self.initial["num_casualties"] = (self.instance.killed or 0) + (self.instance.injured or 0)
         self.fields["killed"].help_text = counted
         self.fields["injured"].help_text = counted
         self.fields["severity"].help_text = "Worked out automatically from the people you enter below."

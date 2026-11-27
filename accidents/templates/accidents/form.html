@@ -111,10 +111,29 @@
   </div>
 </form>
 </div>
+{# First questions on a new report: they set up the vehicle sections and the casualty count. #}
+{% if not instance and not form.is_bound %}
+<dialog id="first-questions" class="first-questions" aria-labelledby="fq-title">
+  <form method="dialog" id="fq-form">
+    <h2 id="fq-title">Before you start</h2>
+    <p class="muted">Two numbers from the police report. You can change them later on the form.</p>
+    <label for="fq-vehicles">4 How many vehicles were involved?</label>
+    <input class="inp" id="fq-vehicles" type="number" min="1" max="30" inputmode="numeric" required>
+    <label for="fq-casualties">How many people were killed or injured?</label>
+    <input class="inp" id="fq-casualties" type="number" min="0" max="500" inputmode="numeric" required>
+    <small class="muted">Count drivers, passengers and pedestrians. Type 0 if no one was hurt.</small>
+    <p class="err" id="fq-err" hidden></p>
+    <div class="actions">
+      <button class="btn" type="submit">Start the report</button>
+      <button class="btn ghost" type="button" id="fq-skip">Skip</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
 {{ form.town_codes|json_script:"town-codes" }}
 {% endblock %}
 {% block scripts %}
-<script src="{% static 'accidents/app.js' %}?v=21"></script>
+<script src="{% static 'accidents/app.js' %}?v=22"></script>
 {# Map for the site location. "Detailed map" (street names, churches, fuel stations) needs MapLibre. #}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" crossorigin="anonymous"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.js" crossorigin="anonymous"></script>

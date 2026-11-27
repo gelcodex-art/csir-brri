@@ -97,6 +97,11 @@ def check_report(form, vfs, pfs, dfs):
         err(f"11 No. injured is {injured}, but {hurt} person(s) are marked injured or "
             f"hospitalised {where}.", "id_injured")
 
+    expected_people = d.get("num_casualties")
+    if expected_people is not None and expected_people != len(sevs):
+        warn(f"No. of casualties says {expected_people}, but {len(sevs)} person(s) killed or injured "
+             f"are entered {where}. Add the missing people or correct the number.", "id_num_casualties")
+
     if severity is None:
         err("12 Accident severity is not filled in.", "id_severity")
     else:
