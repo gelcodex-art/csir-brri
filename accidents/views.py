@@ -601,7 +601,7 @@ def accident_edit(request, pk=None):
                 if instance is None:
                     acc.created_by = request.user
                 # The district comes from the map pin (it is not asked on the form).
-                if acc.latitude is not None and ({"latitude", "longitude"} & set(form.changed_data)
+                if acc.latitude is not None and ({"latitude", "longitude", "x_coordinate", "y_coordinate"} & set(form.changed_data)
                                                  or acc.district_id is None):
                     acc.district = district_of_pin(acc.latitude, acc.longitude) or acc.district
                 acc.save()

@@ -158,11 +158,38 @@ class AccidentFlowTests(TestCase):
         self.assertEqual(self.client.get("/api/pins.json?q=te").json()["pins"], [])
 
     def test_pin_must_be_complete_and_in_ghana(self):
-        r = self.client.post("/accidents/new/", self.payload(longitude=""))
-        self.assertIn("both latitude and longitude", str(r.context["form"].errors["longitude"]))
+        # 64-65 X/Y (Ghana National Grid, feet): both or neither, numbers, inside Ghana.
+        r = self.client.post("/accidents/new/", self.payload(x_coordinate="673456", y_coordinate=""))
+        self.assertIn("both X and Y", str(r.context["form"].errors["y_coordinate"]))
+        r = self.client.post("/accidents/new/", self.payload(x_coordinate="67A456", y_coordinate="732488"))
+        self.assertIn("number of feet", str(r.context["form"].errors["x_coordinate"]))
+        r = self.client.post("/accidents/new/", self.payload(x_coordinate="9000000", y_coordinate="732488"))
+        self.assertIn("outside Ghana", str(r.context["form"].errors["x_coordinate"]))
         r = self.client.post("/accidents/new/", self.payload(latitude="51.500000", longitude="-0.120000"))
-        self.assertIn("outside Ghana", str(r.context["form"].errors["latitude"]))
+        self.assertIn("outside Ghana", str(r.context["form"].errors["x_coordinate"]))
         self.assertEqual(Accident.objects.count(), 0)
+
+    def test_x_y_on_the_ghana_grid_place_the_pin(self):
+        from . import ghana_grid
+        # Central Kumasi: the same numbers GIS software (EPSG:2136) gives, to a foot.
+        x, y = ghana_grid.to_grid(6.6885, -1.6244)
+        self.assertAlmostEqual(x, 673450.0, delta=1)
+        self.assertAlmostEqual(y, 732485.7, delta=1)
+        lat, lng = ghana_grid.from_grid(x, y)
+        self.assertAlmostEqual(lat, 6.6885, places=6)
+        self.assertAlmostEqual(lng, -1.6244, places=6)
+        # Typed X/Y (as written, with a comma) set the pin; the pin is not shown as lat/long.
+        self.client.post("/accidents/new/", self.payload(latitude="", longitude="",
+                                                         x_coordinate="673,450", y_coordinate="732486"))
+        a = Accident.objects.get()
+        self.assertEqual((a.x_coordinate, a.y_coordinate), ("673450", "732486"))
+        self.assertAlmostEqual(float(a.latitude), 6.6885, places=4)
+        self.assertAlmostEqual(float(a.longitude), -1.6244, places=4)
+        # A report pinned before X/Y were asked shows its X/Y when edited.
+        Accident.objects.filter(pk=a.pk).update(x_coordinate="", y_coordinate="")
+        f = self.client.get(f"/accidents/{a.pk}/edit/").context["form"]
+        self.assertEqual(f["x_coordinate"].value(), f"{x:.0f}")
+        self.assertIn('type="hidden" name="latitude"', str(f["latitude"]))
 
     def test_no_pin_is_a_reminder_not_a_block(self):
         data = self.payload(latitude="", longitude="")

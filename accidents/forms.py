@@ -1,6 +1,7 @@
 import re
 import secrets
 from datetime import date
+from decimal import Decimal
 
 from django import forms
 from django.conf import settings
@@ -9,6 +10,7 @@ from django.contrib.auth.models import User
 from django.forms import inlineformset_factory
 
 from . import codebook as cb
+from . import ghana_grid
 from . import station_codes as sc
 from .importer import _full_year, _split_ref, plain_number
 from .models import (Accident, PassengerCasualty, PedestrianCasualty, PoliceStation, Region,
@@ -128,14 +130,15 @@ class AccidentForm(forms.ModelForm):
         # District and town are not entered: the district is worked out from the map pin.
         exclude = ["client_uuid", "status", "analyst_notes", "created_by", "reviewed_by",
                    "district", "town"]
-        labels = {"accident_date": "5-7 Date of accident", "latitude": "Latitude",
-                  "longitude": "Longitude", "site_location_text": "Describe the place"}
+        labels = {"accident_date": "5-7 Date of accident", "site_location_text": "Describe the place"}
         help_texts = {"site_location_text": "The landmark or junction as the police wrote it, "
                                             "e.g. Tech Roundabout, or 200 m past Ejisu junction "
                                             "towards Kumasi."}
         widgets = {
-            "latitude": forms.NumberInput(attrs={"step": "any", "placeholder": "e.g. 6.674500"}),
-            "longitude": forms.NumberInput(attrs={"step": "any", "placeholder": "e.g. -1.571600"}),
+            # The pin is kept as GPS latitude/longitude for the maps, but people see and
+            # type 64 X / 65 Y on the Ghana National Grid; the page keeps them in step.
+            "latitude": forms.HiddenInput(),
+            "longitude": forms.HiddenInput(),
             "accident_date": forms.DateInput(attrs={"type": "date", "min": "1990-01-01"},
                                              format="%Y-%m-%d"),
             "accident_time": forms.TimeInput(attrs={"type": "time"}),
@@ -162,6 +165,16 @@ class AccidentForm(forms.ModelForm):
             mine = sc.codes_by_station().get(self.instance.police_station_id)
             if mine:
                 self.initial["station_code"] = mine[0]
+        # 64-65 X/Y on the Ghana National Grid (feet): the map pin fills them in.
+        for name, example in (("x_coordinate", "673456"), ("y_coordinate", "732488")):
+            self.fields[name].widget.attrs.update({"inputmode": "decimal", "autocomplete": "off",
+                                                   "placeholder": f"e.g. {example}"})
+        self.fields["x_coordinate"].help_text = ("Ghana National Grid, in feet. Filled in when you put "
+                                                 "the pin on the map; or type X and Y and the pin moves.")
+        if not self.is_bound and self.instance.latitude is not None and not (
+                self.instance.x_coordinate or self.instance.y_coordinate):
+            x, y = ghana_grid.to_grid(float(self.instance.latitude), float(self.instance.longitude))
+            self.initial["x_coordinate"], self.initial["y_coordinate"] = f"{x:.0f}", f"{y:.0f}"
         # 1 Report number: reports are often written with the year attached (237/15).
         self.fields["report_number"].help_text = ("You can type it with the year, e.g. 237/15. "
                                                   "The year box is then filled in for you.")
@@ -250,18 +263,49 @@ class AccidentForm(forms.ModelForm):
                            "Choose a station from the list or type a new one, not both.")
         if station and region and station.region_id != region.id:
             self.add_error("police_station", "This police station is not in the selected region.")
-        # Map pin: both numbers or neither, and inside Ghana.
-        lat, lng = data.get("latitude"), data.get("longitude")
-        if (lat is None) != (lng is None):
-            self.add_error("latitude" if lat is None else "longitude",
-                           "The map pin needs both latitude and longitude.")
-        elif lat is not None and not (4.5 <= lat <= 11.3 and -3.4 <= lng <= 1.3):
-            self.add_error("latitude", "The map pin is outside Ghana - place it again on the map.")
+        self._clean_location(data)
         acc_date = data.get("accident_date")
         report_year = data.get("report_year")
         if acc_date and report_year and abs(acc_date.year - report_year) > 1:
             self.add_error("report_year", "Report year is far from the accident date - check.")
         return data
+
+    def _clean_location(self, data):
+        """64-65 X/Y (Ghana National Grid, feet) and the map pin (latitude/longitude) agree.
+
+        Typed X/Y are what the report says, so they set the pin; a pin without X/Y
+        (placed with the page script off) fills them in.
+        """
+        texts = {n: (data.get(n) or "").strip() for n in ("x_coordinate", "y_coordinate")}
+        nums = {n: ghana_grid.parse(t) for n, t in texts.items()}
+        for n, t in texts.items():
+            if t and nums[n] is None:
+                self.add_error(n, "Type a number of feet, e.g. 673456.")
+        if any(t and nums[n] is None for n, t in texts.items()):
+            return
+        x, y = nums["x_coordinate"], nums["y_coordinate"]
+        if (x is None) != (y is None):
+            self.add_error("y_coordinate" if y is None else "x_coordinate",
+                           "Fill in both X and Y, or neither.")
+            return
+        if x is not None:
+            lat, lng = ghana_grid.from_grid(x, y)
+            for n in texts:
+                data[n] = f"{nums[n]:.10g}"[:10]          # "673,456" -> "673456"
+        else:
+            lat, lng = data.get("latitude"), data.get("longitude")
+            if (lat is None) != (lng is None):
+                data["latitude"] = data["longitude"] = None
+                return
+            if lat is None:
+                return
+            x, y = ghana_grid.to_grid(float(lat), float(lng))
+            data["x_coordinate"], data["y_coordinate"] = f"{x:.0f}", f"{y:.0f}"
+        if not (4.5 <= lat <= 11.3 and -3.4 <= lng <= 1.3):
+            self.add_error("x_coordinate", "This X/Y is outside Ghana - check the numbers "
+                                           "(Ghana National Grid, in feet) or place the pin again.")
+            return
+        data["latitude"], data["longitude"] = Decimal(f"{lat:.6f}"), Decimal(f"{lng:.6f}")
 
     def resolve_new_station(self, user):
         """Return the station typed in 'new_police_station', creating it if needed."""

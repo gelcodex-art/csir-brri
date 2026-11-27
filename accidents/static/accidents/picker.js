@@ -1,6 +1,7 @@
 /*
  * Site location on the report form: put a pin on the exact spot.
  *
+ * Typing in "Describe the place" searches the map; the matches drop down under it.
  * Search is only a helper to get the map near the place - police landmarks
  * ("Tech Roundabout", "Bomso Traffic Light") are often not in any map index.
  * So the map opens at the chosen police station, and the person clicks the
@@ -14,11 +15,13 @@
   if (!form || !el || !window.BRRIMap) return;
 
   var $ = function (name) { return form.querySelector('[name="' + name + '"]'); };
+  // The pin is kept as GPS latitude/longitude (hidden) for the maps; people see and type
+  // 64 X / 65 Y on the Ghana National Grid, in feet (the same sums as ghana_grid.py).
   var latIn = $("latitude"), lngIn = $("longitude"), typed = $("site_location_text");
+  var xIn = $("x_coordinate"), yIn = $("y_coordinate");
   var region = $("region"), station = $("police_station");
   var status = document.getElementById("loc-status");
   var clearBtn = document.getElementById("loc-clear");
-  var search = document.getElementById("loc-search");
   var results = document.getElementById("loc-results");
   var PIN_ZOOM = 14;            // a click places the pin only when zoomed in at least this far
 
@@ -40,16 +43,89 @@
     status.appendChild(b); status.appendChild(s);
   }
 
+  // ---- Ghana National Grid (EPSG:2136) <-> WGS 84 ----------------------------------
+  var Grid = (function () {
+    var A = 6378300, F = 1 / 296, LAT0 = (4 + 40 / 60) * Math.PI / 180, LON0 = -Math.PI / 180;
+    var K0 = 0.99975, FE = 900000, FOOT = 0.3047997101815088, SHIFT = [-170, 33, 326];
+    var WA = 6378137, WF = 1 / 298.257223563;
+    var E2 = F * (2 - F), EP2 = E2 / (1 - E2), sin = Math.sin, cos = Math.cos, tan = Math.tan;
+    function toXyz(lat, lon, a, f) {
+      var e2 = f * (2 - f), n = a / Math.sqrt(1 - e2 * sin(lat) * sin(lat));
+      return [n * cos(lat) * cos(lon), n * cos(lat) * sin(lon), n * (1 - e2) * sin(lat)];
+    }
+    function fromXyz(x, y, z, a, f) {
+      var e2 = f * (2 - f), p = Math.sqrt(x * x + y * y), lat = Math.atan2(z, p * (1 - e2));
+      for (var i = 0; i < 6; i++) {
+        var n = a / Math.sqrt(1 - e2 * sin(lat) * sin(lat));
+        lat = Math.atan2(z + e2 * n * sin(lat), p);
+      }
+      return [lat, Math.atan2(y, x)];
+    }
+    function meridian(p) {
+      var e4 = E2 * E2, e6 = e4 * E2;
+      return A * ((1 - E2 / 4 - 3 * e4 / 64 - 5 * e6 / 256) * p
+        - (3 * E2 / 8 + 3 * e4 / 32 + 45 * e6 / 1024) * sin(2 * p)
+        + (15 * e4 / 256 + 45 * e6 / 1024) * sin(4 * p) - (35 * e6 / 3072) * sin(6 * p));
+    }
+    var M0 = meridian(LAT0), R = Math.PI / 180;
+    return {
+      /** WGS 84 degrees -> [X, Y] feet */
+      to: function (lat, lng) {
+        var g = toXyz(lat * R, lng * R, WA, WF);
+        var pl = fromXyz(g[0] - SHIFT[0], g[1] - SHIFT[1], g[2] - SHIFT[2], A, F), p = pl[0];
+        var n = A / Math.sqrt(1 - E2 * sin(p) * sin(p)), t = tan(p) * tan(p), c = EP2 * cos(p) * cos(p);
+        var a = (pl[1] - LON0) * cos(p);
+        var e = K0 * n * (a + (1 - t + c) * Math.pow(a, 3) / 6 + (5 - 18 * t + t * t + 72 * c - 58 * EP2) * Math.pow(a, 5) / 120);
+        var no = K0 * (meridian(p) - M0 + n * tan(p) * (a * a / 2 + (5 - t + 9 * c + 4 * c * c) * Math.pow(a, 4) / 24
+          + (61 - 58 * t + t * t + 600 * c - 330 * EP2) * Math.pow(a, 6) / 720));
+        return [e / FOOT + FE, no / FOOT];
+      },
+      /** [X, Y] feet -> WGS 84 [lat, lng] degrees */
+      from: function (x, y) {
+        var e = (x - FE) * FOOT, no = y * FOOT;
+        var mu = (M0 + no / K0) / (A * (1 - E2 / 4 - 3 * E2 * E2 / 64 - 5 * Math.pow(E2, 3) / 256));
+        var e1 = (1 - Math.sqrt(1 - E2)) / (1 + Math.sqrt(1 - E2));
+        var p1 = mu + (3 * e1 / 2 - 27 * Math.pow(e1, 3) / 32) * sin(2 * mu)
+          + (21 * e1 * e1 / 16 - 55 * Math.pow(e1, 4) / 32) * sin(4 * mu)
+          + (151 * Math.pow(e1, 3) / 96) * sin(6 * mu) + (1097 * Math.pow(e1, 4) / 512) * sin(8 * mu);
+        var s1 = sin(p1), c1 = EP2 * cos(p1) * cos(p1), t1 = tan(p1) * tan(p1);
+        var n1 = A / Math.sqrt(1 - E2 * s1 * s1), r1 = A * (1 - E2) / Math.pow(1 - E2 * s1 * s1, 1.5);
+        var d = e / (n1 * K0);
+        var p = p1 - (n1 * tan(p1) / r1) * (d * d / 2 - (5 + 3 * t1 + 10 * c1 - 4 * c1 * c1 - 9 * EP2) * Math.pow(d, 4) / 24
+          + (61 + 90 * t1 + 298 * c1 + 45 * t1 * t1 - 252 * EP2 - 3 * c1 * c1) * Math.pow(d, 6) / 720);
+        var l = LON0 + (d - (1 + 2 * t1 + c1) * Math.pow(d, 3) / 6
+          + (5 - 2 * c1 + 28 * t1 - 3 * c1 * c1 + 8 * EP2 + 24 * t1 * t1) * Math.pow(d, 5) / 120) / cos(p1);
+        var g = toXyz(p, l, A, F);
+        var w = fromXyz(g[0] + SHIFT[0], g[1] + SHIFT[1], g[2] + SHIFT[2], WA, WF);
+        return [w[0] / R, w[1] / R];
+      },
+    };
+  })();
+  window.GhanaGrid = Grid;
+  function num(el) {
+    var t = (el && el.value || "").replace(/[,\s]/g, "");
+    return t === "" || isNaN(Number(t)) ? null : Number(t);
+  }
+  function xyText(lat, lng) {
+    var g = Grid.to(lat, lng);
+    return "X " + Math.round(g[0]) + ", Y " + Math.round(g[1]) + " ft";
+  }
+
   function current() {
     var lat = parseFloat(latIn.value), lng = parseFloat(lngIn.value);
     return isFinite(lat) && isFinite(lng) ? [lat, lng] : null;
   }
 
-  /** Put the pin at lat/lng. `write` = also fill the latitude/longitude boxes. */
+  /** Put the pin at lat/lng. `write` = also fill the pin and 64 X / 65 Y boxes. */
   function setPin(lat, lng, write) {
     if (write) {
       latIn.value = lat.toFixed(6);
       lngIn.value = lng.toFixed(6);
+      if (xIn && yIn) {
+        var g = Grid.to(lat, lng);
+        xIn.value = Math.round(g[0]);
+        yIn.value = Math.round(g[1]);
+      }
     }
     if (!marker) {
       marker = L.marker([lat, lng], { icon: pinIcon, draggable: true, autoPan: true }).addTo(map);
@@ -61,17 +137,18 @@
       marker.setLatLng([lat, lng]);
     }
     clearBtn.hidden = false;
-    say("Pin placed", lat.toFixed(5) + ", " + lng.toFixed(5) + " - drag the pin to adjust.", "ok");
+    say("Pin placed", xyText(lat, lng) + " - drag the pin to adjust.", "ok");
     BRRIMap.districtAt(lat, lng).then(function (d) {
       var now = current();
       if (!now || Math.abs(now[0] - lat) > 1e-6 || Math.abs(now[1] - lng) > 1e-6) return;
-      if (d) say("Pin placed in " + d.name, lat.toFixed(5) + ", " + lng.toFixed(5) + " - drag the pin to adjust.", "ok");
+      if (d) say("Pin placed in " + d.name, xyText(lat, lng) + " - drag the pin to adjust.", "ok");
       else say("The pin is outside Ghana", "Click the right spot on the map again.", "bad");
     });
   }
 
   function clearPin() {
     latIn.value = ""; lngIn.value = "";
+    if (xIn && yIn) { xIn.value = ""; yIn.value = ""; }
     if (marker) { map.removeLayer(marker); marker = null; }
     clearBtn.hidden = true;
     say("No pin on the map yet", "Zoom in to the place and click the exact spot.");
@@ -88,14 +165,27 @@
   });
   clearBtn.addEventListener("click", clearPin);
 
-  // Coordinates typed by hand move the pin.
+  // 64 X / 65 Y typed from the report move the pin (the typed numbers are kept as written).
   function fromBoxes() {
-    var p = current();
-    if (p) { setPin(p[0], p[1], false); map.setView(p, Math.max(map.getZoom(), 16)); }
-    else if (!latIn.value && !lngIn.value) clearPin();
+    var x = num(xIn), y = num(yIn);
+    if (x == null || y == null) {
+      if (!xIn.value.trim() && !yIn.value.trim()) clearPin();
+      return;
+    }
+    var p = Grid.from(x, y);
+    if (!(p[0] >= 4.5 && p[0] <= 11.3 && p[1] >= -3.4 && p[1] <= 1.3)) {
+      say("This X/Y is outside Ghana", "Check 64 X and 65 Y (Ghana National Grid, in feet).", "bad");
+      return;
+    }
+    latIn.value = p[0].toFixed(6);
+    lngIn.value = p[1].toFixed(6);
+    setPin(p[0], p[1], false);
+    map.setView(p, Math.max(map.getZoom(), 16));
   }
-  latIn.addEventListener("change", fromBoxes);
-  lngIn.addEventListener("change", fromBoxes);
+  if (xIn && yIn) {
+    xIn.addEventListener("change", fromBoxes);
+    yIn.addEventListener("change", fromBoxes);
+  }
 
   // ---- Where the map opens: saved pin > police station > region > Ghana -------------
   var stations = [], towns = [], districtRegion = {}, regionNames = {}, districtNames = {};
@@ -222,25 +312,31 @@
     });
   }
 
-  search.addEventListener("input", function () {
+  // "Describe the place" is the search box: its first line is looked up as it is typed.
+  function query() { return typed.value.split(/\r?\n/)[0].trim().slice(0, 80); }
+  function resultItems() { return Array.prototype.slice.call(results.querySelectorAll("li[tabindex]")); }
+  typed.addEventListener("input", function () {
     clearTimeout(timer);
-    var q = search.value;
-    timer = setTimeout(function () { run(q); }, 350);
+    timer = setTimeout(function () { run(query()); }, 400);
   });
-  search.addEventListener("focus", function () { if (results.children.length && search.value.trim().length >= 3) results.hidden = false; });
-  search.addEventListener("keydown", function (e) {
-    if (e.key === "Enter") { e.preventDefault(); clearTimeout(timer); run(search.value); }   // never submits the report
-    if (e.key === "Escape") results.hidden = true;
+  typed.addEventListener("focus", function () { if (results.children.length && query().length >= 3) results.hidden = false; });
+  typed.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && !e.shiftKey) {        // search now; never a new line, never saves the report
+      e.preventDefault(); clearTimeout(timer); run(query());
+    } else if (e.key === "ArrowDown" && !results.hidden && resultItems().length) {
+      e.preventDefault(); resultItems()[0].focus();
+    } else if (e.key === "Escape") {
+      results.hidden = true;
+    }
+  });
+  // Up/Down move through the matches, Escape goes back to typing.
+  results.addEventListener("keydown", function (e) {
+    var items = resultItems(), i = items.indexOf(document.activeElement);
+    if (e.key === "ArrowDown" && i < items.length - 1) { e.preventDefault(); items[i + 1].focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); (i > 0 ? items[i - 1] : typed).focus(); }
+    else if (e.key === "Escape") { results.hidden = true; typed.focus(); }
   });
   document.addEventListener("click", function (e) {
     if (!e.target.closest(".loc-search")) results.hidden = true;
-  });
-
-  // The place typed in words is looked up straight away, if there is no pin yet.
-  typed.addEventListener("change", function () {
-    var text = typed.value.trim();
-    if (!text || current() || search.value.trim()) return;
-    search.value = text.split("\n")[0].slice(0, 80);
-    run(search.value);
   });
 })();

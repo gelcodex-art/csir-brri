@@ -351,11 +351,9 @@ td.strong a { font-weight: 650; }
 .loc-status.ok { background: var(--ok-bg); color: var(--ok-ink); }
 .loc-status.bad { background: var(--err-bg); color: var(--err-ink); }
 .loc-steps { margin: 0; padding-left: 20px; color: var(--ink-2); font-size: .88rem; display: grid; gap: 6px; }
-.loc-coords summary { cursor: pointer; font-size: .86rem; font-weight: 600; color: var(--series-1); }
-.loc-coords .fields { grid-template-columns: 1fr 1fr; margin-top: 10px; }
-.loc-search { position: relative; margin-bottom: 10px; }
-.loc-search > svg { position: absolute; left: 11px; top: 10px; width: 16px; height: 16px; color: var(--muted); pointer-events: none; }
-.loc-search .inp { padding-left: 34px; }
+.loc-coords { margin: 0; font-size: .86rem; }
+.loc-coords a { font-weight: 600; color: var(--series-1); }
+.loc-search { position: relative; }
 .loc-results {
   position: absolute; z-index: 1050; left: 0; right: 0; top: 100%; margin: 4px 0 0; padding: 4px; list-style: none;
   background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-lg);

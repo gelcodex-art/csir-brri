@@ -6,8 +6,12 @@
       {% with field=form.site_location_text %}
       <div class="field{% if field.errors %} has-err{% endif %}">
         <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-        {{ field }}
-        <small class="muted">{{ field.help_text }}</small>
+        {# Typing here searches the map: matching places drop down below (picker.js). #}
+        <div class="loc-search">
+          {{ field }}
+          <ul class="loc-results" id="loc-results" hidden></ul>
+        </div>
+        <small class="muted">{{ field.help_text }} Places that match appear as you type: pick one to move the map there.</small>
         {% for e in field.errors %}<p class="err">{{ e }}</p>{% endfor %}
       </div>
       {% endwith %}
@@ -18,27 +22,17 @@
       </div>
 
       <ol class="loc-steps">
-        <li>The map opens at the police station you chose above.</li>
+        <li>The map opens at the police station you chose above. Describing the place above finds it on the map.</li>
         <li>Move and zoom to where the accident happened. <strong>Satellite</strong> (top right of the map) shows junctions and roundabouts clearly.</li>
         <li>Click the exact spot. Drag the pin to adjust it.</li>
       </ol>
 
-      <details class="loc-coords"{% if form.latitude.errors or form.longitude.errors %} open{% endif %}>
-        <summary>Have GPS coordinates? Type them instead</summary>
-        <div class="fields">
-          {% with field=form.latitude %}{% include "accidents/_field.html" %}{% endwith %}
-          {% with field=form.longitude %}{% include "accidents/_field.html" %}{% endwith %}
-        </div>
-      </details>
+      {{ form.latitude }}{{ form.longitude }}
+      <p class="loc-coords muted">Placing the pin fills in <a href="#id_x_coordinate" data-goto="id_x_coordinate">64 X and 65 Y</a>
+        (Ghana National Grid, feet). Have X and Y from the report? Type them there and the pin moves here.</p>
     </div>
 
     <div class="loc-map">
-      <div class="loc-search">
-        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.300-4.300"/></svg>
-        <input type="search" id="loc-search" class="inp" autocomplete="off"
-               placeholder="Search a town, suburb or landmark (optional)" aria-label="Search the map">
-        <ul class="loc-results" id="loc-results" hidden></ul>
-      </div>
       <div id="pick-map" class="map loc-pick"></div>
       <div class="loc-actions">
         <span class="muted">Hold Ctrl and scroll to zoom, or use + and &minus;.</span>
