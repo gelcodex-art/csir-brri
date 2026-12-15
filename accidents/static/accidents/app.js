@@ -780,9 +780,9 @@
   }
 
   // ---- New report: ask the number of vehicles and casualties first ------------------
-  var fq = document.getElementById("first-questions"), holdPopup = false;
+  var fq = document.getElementById("first-questions");
   if (fq && fq.showModal && pendingDraft && offer) {
-    // An unsaved report: offer it back before anything else.
+    // An unsaved report: the pop-up offers it back first (above the two questions).
     var when = new Date(pendingDraft.at);
     document.getElementById("draft-text").textContent = "You have a report that was not saved" +
       (pendingDraft.ref ? " (report " + pendingDraft.ref + ")" : "") + ", last changed " +
@@ -790,16 +790,15 @@
     offer.hidden = false;
     document.getElementById("draft-continue").addEventListener("click", function () {
       offer.hidden = true;
+      fq.close();                       // the report's own numbers come back with it
       restoreDraft(pendingDraft);
       if (repNo) repNo.focus();
     });
     document.getElementById("draft-discard").addEventListener("click", function () {
       offer.hidden = true;
       dropDraft();
-      fq.showModal();
       document.getElementById("fq-vehicles").focus();
     });
-    holdPopup = true;                 // the pop-up waits until the person has chosen
   }
   if (fq && fq.showModal) {
     var fqVeh = document.getElementById("fq-vehicles"), fqCas = document.getElementById("fq-casualties");
@@ -827,6 +826,7 @@
     });
     document.getElementById("fq-skip").addEventListener("click", function () { fq.close(); });
     fq.addEventListener("close", startAt);
-    if (!holdPopup) { fq.showModal(); fqVeh.focus(); }
+    fq.showModal();
+    if (pendingDraft && offer) document.getElementById("draft-continue").focus(); else fqVeh.focus();
   }
 })();

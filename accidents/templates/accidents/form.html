@@ -127,18 +127,16 @@
   </div>
 </form>
 </div>
-{# A report being typed is kept in this browser (app.js) and offered back here. #}
-{% if not instance %}
-<div class="msg info draft-offer" id="draft-offer" hidden role="status">
-  <span id="draft-text">You have a report that was not saved.</span>
-  <button class="btn small" type="button" id="draft-continue">Continue it</button>
-  <button class="btn ghost small" type="button" id="draft-discard">Start a new one</button>
-</div>
-{% endif %}
 {# First questions on a new report: they set up the vehicle sections and the casualty count. #}
 {% if not instance and not form.is_bound %}
 <dialog id="first-questions" class="first-questions" aria-labelledby="fq-title">
   <form method="dialog" id="fq-form">
+    {# A report being typed is kept in this browser (app.js) and offered back here. #}
+    <div class="msg info draft-offer" id="draft-offer" hidden role="status">
+      <span id="draft-text">You have a report that was not saved.</span>
+      <button class="btn small" type="button" id="draft-continue">Continue it</button>
+      <button class="btn ghost small" type="button" id="draft-discard">Start a new one</button>
+    </div>
     <h2 id="fq-title">Before you start</h2>
     <p class="muted">Two numbers from the police report. You can change them later on the form.</p>
     <label for="fq-vehicles">4 How many vehicles were involved?</label>
@@ -158,7 +156,7 @@
 {% endblock %}
 {% block scripts %}
 <script src="{% static 'accidents/datebox.js' %}?v=1"></script>
-<script src="{% static 'accidents/app.js' %}?v=27"></script>
+<script src="{% static 'accidents/app.js' %}?v=28"></script>
 {# Map for the site location. "Detailed map" (street names, churches, fuel stations) needs MapLibre. #}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" crossorigin="anonymous"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.js" crossorigin="anonymous"></script>

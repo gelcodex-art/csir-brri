@@ -692,3 +692,4 @@ body.auth main { padding: 0; display: grid; grid-template-columns: minmax(0, 1.0
 .draft-offer { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
 .draft-offer[hidden], .dup-note[hidden] { display: none; }
 .dup-note { margin: 6px 0 0; padding: 8px 10px; font-size: .9em; }
+.first-questions .draft-offer { margin: 0 0 16px; }
