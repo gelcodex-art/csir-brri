@@ -693,3 +693,18 @@ body.auth main { padding: 0; display: grid; grid-template-columns: minmax(0, 1.0
 .draft-offer[hidden], .dup-note[hidden] { display: none; }
 .dup-note { margin: 6px 0 0; padding: 8px 10px; font-size: .9em; }
 .first-questions .draft-offer { margin: 0 0 16px; }
+
+/* Mistakes shown while typing (app.js "Mistakes pointed out straight away") */
+.live-msg { margin: 4px 0 0; font-size: .86em; line-height: 1.35; }
+.live-msg.err { color: var(--err-ink); }
+.live-msg.warn { color: var(--warn-ink); }
+section > .live-msg { margin: 0 0 10px; padding: 8px 10px; border-radius: 8px; }
+section > .live-msg.err { background: var(--err-bg); }
+section > .live-msg.warn { background: var(--warn-bg); }
+.live-bad .inp, td.live-bad .inp { border-color: var(--err-ink); box-shadow: 0 0 0 1px var(--err-ink); }
+.live-warn .inp, td.live-warn .inp { border-color: var(--warn-ink); }
+.people-note { grid-column: 1 / -1; flex-basis: 100%; margin: 4px 0 0; padding: 8px 12px; border-radius: 8px;
+  font-size: .92em; background: var(--surface-2); color: var(--ink-2); }
+.people-note.err { background: var(--err-bg); color: var(--err-ink); }
+.people-note.ok-note { background: var(--ok-bg); color: var(--ok-ink); }
+.people-note[hidden] { display: none; }

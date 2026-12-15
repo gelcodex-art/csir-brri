@@ -663,6 +663,27 @@ def accident_edit(request, pk=None):
 ROW_NAMES = {"vehicles": "Vehicle", "passengers": "Passenger row", "pedestrians": "Pedestrian row"}
 
 
+@login_required
+@needs(access.SUBMIT)
+@require_POST
+def accident_check(request, pk=None):
+    """The checks "Save report" runs (field errors + checks.py), on the form as it is now,
+    without saving anything. The form page calls this while the person types, so a
+    mistake is pointed out next to its box straight away."""
+    instance = get_object_or_404(Accident, pk=pk) if pk else None
+    form = AccidentForm(request.POST, None, instance=instance)
+    vfs = VehicleFormSet(request.POST, instance=instance, prefix="vehicles")
+    pfs = PassengerFormSet(request.POST, instance=instance, prefix="passengers")
+    dfs = PedestrianFormSet(request.POST, instance=instance, prefix="pedestrians")
+    try:
+        [form.is_valid(), vfs.is_valid(), pfs.is_valid(), dfs.is_valid()]
+        errors, warnings = check_report(form, vfs, pfs, dfs)
+        problems = _field_problems(form, vfs, pfs, dfs) + errors
+    except Exception:                      # never let a half-typed form break the page
+        return JsonResponse({"problems": [], "warnings": []})
+    return JsonResponse({"problems": problems, "warnings": warnings})
+
+
 def _field_problems(form, vfs, pfs, dfs):
     """Ordinary field errors (required, invalid value...) as {msg, anchor} for the summary."""
     out = []

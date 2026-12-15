@@ -5,7 +5,7 @@
     {% else %}<label class="muted">{{ f.DELETE }} Delete</label>{% endif %}
   </h3>
   {% for hidden in f.hidden_fields %}{{ hidden }}{% endfor %}
-  {% for e in f.non_field_errors %}<p class="err">{{ e }}</p>{% endfor %}
+  {% for e in f.non_field_errors %}<p class="err server-err">{{ e }}</p>{% endfor %}
   <div class="fields">
     {% for field in f.visible_fields %}{% if field.name != 'DELETE' %}
       {% if field.name == 'vehicle_type' %}<div class="subhead">The vehicle</div>{% endif %}

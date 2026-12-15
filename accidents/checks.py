@@ -98,11 +98,12 @@ def check_report(form, vfs, pfs, dfs):
     if expected_people is not None and expected_people != killed + injured:
         warn(f"No. of casualties says {expected_people}, but 10 killed ({killed}) and 11 injured "
              f"({injured}) add up to {killed + injured}.", "id_num_casualties")
+    # More people entered than 10-11 say is a contradiction (fewer is allowed).
     if fatal > killed:
-        warn(f"10 No. killed is {killed}, but {fatal} person(s) are marked Fatal {where}.", "id_killed")
+        err(f"10 No. killed is {killed}, but {fatal} person(s) are marked Fatal {where}.", "id_killed")
     if hurt > injured:
-        warn(f"11 No. injured is {injured}, but {hurt} person(s) are marked injured or "
-             f"hospitalised {where}.", "id_injured")
+        err(f"11 No. injured is {injured}, but {hurt} person(s) are marked injured or "
+            f"hospitalised {where}.", "id_injured")
 
     if severity is None:
         err("12 Accident severity is not filled in.", "id_severity")

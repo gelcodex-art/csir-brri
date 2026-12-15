@@ -12,7 +12,7 @@
           <ul class="loc-results" id="loc-results" hidden></ul>
         </div>
         <small class="muted">{{ field.help_text }} Places that match appear as you type: pick one to move the map there.</small>
-        {% for e in field.errors %}<p class="err">{{ e }}</p>{% endfor %}
+        {% for e in field.errors %}<p class="err server-err">{{ e }}</p>{% endfor %}
       </div>
       {% endwith %}
 

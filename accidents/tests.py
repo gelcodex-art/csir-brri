@@ -151,6 +151,22 @@ class AccidentFlowTests(TestCase):
         self.assertEqual((form["region"].value(), form["police_station"].value(), form["report_year"].value()),
                          (self.region.pk, st.pk, 2024))
 
+    def test_mistakes_are_checked_while_typing(self):
+        # Fatal passenger but 10 says no one killed: pointed out without saving anything.
+        data = self.payload(killed="0", injured="1", severity="2")
+        r = self.client.post("/accidents/check/", data).json()
+        msgs = [p["msg"] for p in r["problems"]]
+        self.assertTrue(any("a person entered below is Fatal" in m for m in msgs), msgs)
+        self.assertIn("id_severity", [p["anchor"] for p in r["problems"]])
+        self.assertTrue(any("10 No. killed is 0" in m for m in msgs), msgs)
+        self.assertEqual(Accident.objects.count(), 0)
+        # A half-typed form gives field problems, not an error page.
+        r = self.client.post("/accidents/check/", {"report_number": "5"})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("problems", r.json())
+        # A correct report has nothing to point out.
+        self.assertEqual(self.client.post("/accidents/check/", self.payload()).json()["problems"], [])
+
     def test_report_number_checked_while_typing(self):
         st = PoliceStation.objects.create(region=self.region, name="Alpha Police Station")
         self.client.post("/accidents/new/", self.payload(police_station=st.pk))     # report 123/2026
@@ -587,8 +603,7 @@ class AccidentFlowTests(TestCase):
         data = self.payload(killed="0", injured="1", severity="2")
         del data["confirm_warnings"]
         r = self.client.post("/accidents/new/", data)
-        warnings = " | ".join(w["msg"] for w in r.context["warnings"])
-        self.assertIn("10 No. killed is 0, but 1 person(s) are marked Fatal", warnings)
+        self.assertIn("10 No. killed is 0, but 1 person(s) are marked Fatal", self._problems(r))
         self.assertIn("a person entered below is Fatal", self._problems(r))
         self.assertEqual(Accident.objects.count(), 0)
 

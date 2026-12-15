@@ -179,6 +179,10 @@
     document.getElementById(prefix + "-rows").appendChild(row);
     total.value = idx + 1;
     // Passenger / pedestrian of a one-vehicle accident: 46/52 Veh no. is 1.
+    if (prefix === "vehicles" && typeof numCasualties !== "undefined" && numCasualties && numCasualties.value === "0") {
+      var inj = row.querySelector('[name$="-driver_injury"]');
+      if (inj) inj.value = "4";
+    }
     var vno = prefix !== "vehicles" && row.querySelector('[name$="-vehicle_no"]');
     if (vno && !vno.value && activeVehicles().length === 1) vno.value = 1;
     return row;
@@ -442,10 +446,17 @@
     else if (i > 0) { if (severity.value === "1" || severity.value === "4") severity.value = ""; }
     else if (int(killed) !== null || int(injured) !== null) severity.value = "4";
   }
+  /** No one was hurt: every driver not yet answered is 40 "4 - Uninjured". */
+  function uninjuredDrivers() {
+    activeVehicles().forEach(function (card) {
+      var inj = card.querySelector('[name$="-driver_injury"]');
+      if (inj && !inj.value) inj.value = "4";
+    });
+  }
   function fromCasualties() {
     var n = int(numCasualties);
     if (n !== null && killed && injured) {
-      if (n === 0) { killed.value = 0; injured.value = 0; }
+      if (n === 0) { killed.value = 0; injured.value = 0; uninjuredDrivers(); }
       else if (int(killed) !== null && int(killed) <= n) injured.value = n - int(killed);
     }
     fitSeverity();
@@ -644,7 +655,56 @@
 
   // ---- No. of casualties: how many of them are entered so far ------------------------
   var casualtyNote = null;
+  /** The people entered below: [{who, sev}] with sev 1 Fatal, 2 Hospitalised, 3/9 injured. */
+  function peopleEntered() {
+    var out = [];
+    activeVehicles().forEach(function (card, i) {
+      var v = Number(card.querySelector('[name$="-driver_injury"]').value);
+      if (v >= 1 && v <= 3) out.push({ who: "driver", sev: v });
+    });
+    ["passengers", "pedestrians"].forEach(function (prefix) {
+      Array.prototype.forEach.call(document.getElementById(prefix + "-rows").children, function (row) {
+        if (row.hidden || isDeleted(row)) return;
+        var v = Number(row.querySelector('[name$="-severity"]').value);
+        if (v) out.push({ who: prefix.replace(/s$/, ""), sev: v });
+      });
+    });
+    return out;
+  }
+  var peopleNote = null;
+  function showPeopleEntered() {
+    if (!killed || !injured) return;
+    if (!peopleNote) {
+      peopleNote = document.createElement("p");
+      peopleNote.className = "people-note";
+      killed.closest(".fields").appendChild(peopleNote);
+    }
+    var k = int(killed) || 0, i = int(injured) || 0, people = peopleEntered();
+    var dead = people.filter(function (x) { return x.sev === 1; }).length, hurt = people.length - dead;
+    var count = function (who) { return people.filter(function (x) { return x.who === who; }).length; };
+    if (!k && !i && !people.length) { peopleNote.hidden = true; return; }
+    peopleNote.hidden = false;
+    var text = "Entered below: " + dead + " killed, " + hurt + " injured (" + count("driver") + " driver" +
+               (count("driver") === 1 ? "" : "s") + ", " + count("passenger") + " passenger" +
+               (count("passenger") === 1 ? "" : "s") + ", " + count("pedestrian") + " pedestrian" +
+               (count("pedestrian") === 1 ? "" : "s") + ").";
+    var cls = "people-note muted";
+    if (dead > k || hurt > i) {
+      cls = "people-note err";
+      text += " That is more than 10-11 say: check 10 and 11, or the severity of the people below.";
+    } else if (dead < k || hurt < i) {
+      text += " Still to enter: " + (k - dead) + " killed, " + (i - hurt) + " injured" +
+              " (drivers in their vehicle section, 40 Driver injury).";
+    } else {
+      cls = "people-note ok-note";
+      text += " Everyone in 10-11 is entered.";
+    }
+    peopleNote.className = cls;
+    peopleNote.textContent = text;
+  }
+
   function showCasualtyCount() {
+    showPeopleEntered();
     if (!numCasualties || !killed || !injured) return;
     if (!casualtyNote) {
       casualtyNote = document.createElement("p");
@@ -676,6 +736,76 @@
   form.addEventListener("input", refresh);
   form.addEventListener("click", function () { setTimeout(refresh, 0); });   // add / remove rows
   refresh(true);
+
+  // ---- Mistakes pointed out straight away ---------------------------------------------
+  // After each change the form is sent to /accidents/check/ (the same checks as "Save
+  // report", nothing is saved) and each problem is shown under its box: red = must be
+  // fixed, amber = please check. Only boxes the person has reached are marked, so a new
+  // report is not covered in "not filled in" notes before it is typed.
+  var checkUrl = form.dataset.pk ? "/accidents/" + form.dataset.pk + "/check/" : "/accidents/check/";
+  var reached = form.dataset.fresh ? null : "all";   // a report already filled in: everything
+  var changedBoxes = new Set(), checkTimer = null, checkSeq = 0, firstLiveCheck = true;
+  form.addEventListener("focusin", function (ev) {
+    var el = ev.target;
+    if (reached === "all" || !/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return;
+    if (!reached || (reached.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) reached = el;
+  });
+  function isReached(el) {
+    if (reached === "all" || changedBoxes.has(el)) return true;
+    if (!reached) return false;
+    if (el.tagName === "SECTION") return el.contains(reached) || !!(el.compareDocumentPosition(reached) & Node.DOCUMENT_POSITION_FOLLOWING);
+    return !!(reached.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING);
+  }
+  function showLive(problems, warnings) {
+    if (firstLiveCheck) {
+      // The notes printed by the last "Save report" are replaced by the live ones.
+      form.querySelectorAll(".server-err").forEach(function (p) { p.remove(); });
+      form.querySelectorAll(".has-err").forEach(function (b) { b.classList.remove("has-err"); });
+      firstLiveCheck = false;
+    }
+    form.querySelectorAll(".live-msg").forEach(function (p) { p.remove(); });
+    form.querySelectorAll(".live-bad, .live-warn").forEach(function (b) { b.classList.remove("live-bad", "live-warn"); });
+    [[problems, "err"], [warnings, "warn"]].forEach(function (pair) {
+      pair[0].forEach(function (p) {
+        var el = p.anchor && document.getElementById(p.anchor);
+        if (!el || !isReached(el)) return;
+        var box = el.tagName === "SECTION" ? el : (el.closest(".field, td") || el.parentElement);
+        if (!box || box.hidden) return;
+        var note = document.createElement("p");
+        note.className = "live-msg " + pair[1];
+        note.textContent = p.msg;
+        if (el.tagName === "SECTION") {
+          var head = el.querySelector(".card-head, h2");
+          head.parentNode.insertBefore(note, head.nextSibling);
+        } else {
+          box.appendChild(note);
+        }
+        box.classList.add(pair[1] === "err" ? "live-bad" : "live-warn");
+      });
+    });
+  }
+  function runCheck() {
+    var mine = ++checkSeq;
+    var data = new FormData(form);
+    ["scene_sketch", "site_sketch"].forEach(function (n) { data.delete(n); });   // no uploads
+    fetch(checkUrl, { method: "POST", body: data, credentials: "same-origin" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { if (d && mine === checkSeq) showLive(d.problems, d.warnings); })
+      .catch(function () {});
+  }
+  function scheduleCheck(ev) {
+    if (ev && ev.target) changedBoxes.add(ev.target);
+    clearTimeout(checkTimer);
+    checkTimer = setTimeout(runCheck, 500);
+  }
+  form.addEventListener("change", scheduleCheck);
+  form.addEventListener("click", function (ev) {            // rows added or removed
+    if (ev.target.closest("[data-add], [data-remove]")) scheduleCheck();
+  });
+  // Moving on from a box is enough to be told it was skipped (e.g. 9 Time left empty).
+  form.addEventListener("focusout", function (ev) {
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(ev.target.tagName)) scheduleCheck();
+  });
 
   // ---- Already entered? Report number + year + station are checked as soon as typed ---
   var dupNote = null, dupAsked = "";
@@ -817,7 +947,10 @@
       // Answered here: Enter and Tab go past 4 No. of vehicles and No. of casualties
       // (they can still be clicked and changed).
       [numVehicles, numCasualties].forEach(function (el) { if (el) el.tabIndex = -1; });
-      if (c === 0) ["passengers", "pedestrians"].forEach(function (p) { askBox(p).value = "2"; });
+      if (c === 0) {
+        ["passengers", "pedestrians"].forEach(function (p) { askBox(p).value = "2"; });
+        uninjuredDrivers();
+      }
       refresh();
     });
     // Enter in the first box moves to the second instead of starting.
