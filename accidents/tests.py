@@ -141,6 +141,28 @@ class AccidentFlowTests(TestCase):
         r = self.client.post("/accidents/new/", data)
         self.assertContains(r, "28 Collision code 11 is a pedestrian accident")
 
+    def test_new_report_starts_at_the_last_station(self):
+        st = PoliceStation.objects.create(region=self.region, name="Alpha Police Station")
+        r = self.client.get("/accidents/new/")
+        self.assertEqual(r.context["form"]["region"].value(), None)
+        self.client.post("/accidents/new/", self.payload(police_station=st.pk, report_year="2024",
+                                                         accident_date="2024-05-01"))
+        form = self.client.get("/accidents/new/").context["form"]
+        self.assertEqual((form["region"].value(), form["police_station"].value(), form["report_year"].value()),
+                         (self.region.pk, st.pk, 2024))
+
+    def test_report_number_checked_while_typing(self):
+        st = PoliceStation.objects.create(region=self.region, name="Alpha Police Station")
+        self.client.post("/accidents/new/", self.payload(police_station=st.pk))     # report 123/2026
+        a = Accident.objects.get()
+        check = lambda q: self.client.get("/api/report-check.json?" + q).json()["reports"]
+        found = check(f"number=123&year=2026&station={st.pk}&region={self.region.pk}")
+        self.assertEqual([x["ref"] for x in found], ["123/2026"])
+        self.assertEqual(found[0]["url"], f"/accidents/{a.pk}/")
+        self.assertEqual(check(f"number=124&year=2026&station={st.pk}"), [])
+        self.assertEqual(check(f"number=123&year=2025&station={st.pk}"), [])
+        self.assertEqual(check(f"number=123&year=2026&station={st.pk}&exclude={a.pk}"), [])  # editing it
+
     def test_new_report_asks_vehicles_and_casualties_first(self):
         r = self.client.get("/accidents/new/")
         self.assertContains(r, 'id="first-questions"')
@@ -616,28 +638,33 @@ class AccidentFlowTests(TestCase):
         self.assertEqual(r.status_code, 302, r.context and (r.context["problems"], r.context["warnings"]))
 
     # ---- Records search by district and police station ---------------------------------
-    def test_records_filter_by_district_and_station(self):
+    def test_records_filter_by_location_and_station(self):
+        # The filter bar has Location (the place typed on the report) and Police station;
+        # the district is still found by the search box.
         st_a = PoliceStation.objects.create(region=self.region, district=self.district, name="Alpha Police Station")
         st_b = PoliceStation.objects.create(region=self.region, name="Bravo Police Station")
         other_d = District.objects.exclude(pk=self.district.pk).filter(region=self.region).first() \
             or District.objects.create(region=self.region, name="Other District")
-        self.client.post("/accidents/new/", self.payload(report_number="A1", police_station=st_a.pk))
-        self.client.post("/accidents/new/", self.payload(report_number="B2", police_station=st_b.pk))
+        self.client.post("/accidents/new/", self.payload(report_number="A1", police_station=st_a.pk,
+                                                         site_location_text="Tech Roundabout"))
+        self.client.post("/accidents/new/", self.payload(report_number="B2", police_station=st_b.pk,
+                                                         site_location_text="Ejisu Junction"))
         # District is no longer entered on the form; older records have it.
         Accident.objects.filter(report_number="A1").update(district=self.district)
         Accident.objects.filter(report_number="B2").update(district=other_d)
         refs = lambda url: sorted(a.report_number for a in self.client.get(url).context["page"])
         self.assertEqual(refs("/accidents/"), ["A1", "B2"])
-        self.assertEqual(refs(f"/accidents/?district={self.district.pk}"), ["A1"])
-        self.assertEqual(refs(f"/accidents/?district={other_d.pk}"), ["B2"])
+        self.assertEqual(refs("/accidents/?location=tech roundabout"), ["A1"])   # case does not matter
+        self.assertEqual(refs("/accidents/?location=Ejisu Junction"), ["B2"])
         self.assertEqual(refs(f"/accidents/?police_station={st_b.pk}"), ["B2"])
         self.assertEqual(refs("/accidents/?q=alpha"), ["A1"])                # search box matches station
         self.assertEqual(refs(f"/accidents/?q={other_d.name[:6]}"), ["B2"])   # ...and district
         page = self.client.get(f"/accidents/?police_station={st_a.pk}")
         self.assertContains(page, f'value="{st_a.pk}" data-r="{self.region.pk}"')
+        self.assertContains(page, f'value="Tech Roundabout" data-r="{self.region.pk}"')
         # Exports and dashboard use the same filters.
         self.assertEqual(self.client.get(f"/?police_station={st_a.pk}").context["totals"]["n"], 1)
-        csv_rows = self.client.get(f"/export/csv/?district={other_d.pk}").content.decode("utf-8-sig").splitlines()
+        csv_rows = self.client.get("/export/csv/?location=Ejisu Junction").content.decode("utf-8-sig").splitlines()
         self.assertEqual(len(csv_rows), 2)  # header + B2
 
     # ---- Form follows the paper: every number 1-69, in order -------------------------

@@ -687,3 +687,8 @@ body.auth main { padding: 0; display: grid; grid-template-columns: minmax(0, 1.0
 /* "Was any passenger / pedestrian killed or injured?" above the casualty tables */
 .ask-people { max-width: 340px; margin: 4px 0 12px; }
 .btn[hidden] { display: none; }
+
+/* Unsaved report offered back; "Already entered?" under the report number */
+.draft-offer { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
+.draft-offer[hidden], .dup-note[hidden] { display: none; }
+.dup-note { margin: 6px 0 0; padding: 8px 10px; font-size: .9em; }

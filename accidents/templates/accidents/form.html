@@ -20,7 +20,7 @@
 
 <div class="form-layout">
 <nav class="form-toc" id="form-toc" aria-label="Sections of the form"></nav>
-<form id="accident-form" method="post" enctype="multipart/form-data">
+<form id="accident-form" method="post" enctype="multipart/form-data" data-pk="{{ instance.pk|default:'' }}"{% if not instance and not form.is_bound %} data-fresh="1"{% endif %}>
   {% csrf_token %}
 
   {# ---- Problems found when "Save report" was clicked (see checks.py) ---- #}
@@ -127,6 +127,14 @@
   </div>
 </form>
 </div>
+{# A report being typed is kept in this browser (app.js) and offered back here. #}
+{% if not instance %}
+<div class="msg info draft-offer" id="draft-offer" hidden role="status">
+  <span id="draft-text">You have a report that was not saved.</span>
+  <button class="btn small" type="button" id="draft-continue">Continue it</button>
+  <button class="btn ghost small" type="button" id="draft-discard">Start a new one</button>
+</div>
+{% endif %}
 {# First questions on a new report: they set up the vehicle sections and the casualty count. #}
 {% if not instance and not form.is_bound %}
 <dialog id="first-questions" class="first-questions" aria-labelledby="fq-title">
@@ -150,7 +158,7 @@
 {% endblock %}
 {% block scripts %}
 <script src="{% static 'accidents/datebox.js' %}?v=1"></script>
-<script src="{% static 'accidents/app.js' %}?v=25"></script>
+<script src="{% static 'accidents/app.js' %}?v=26"></script>
 {# Map for the site location. "Detailed map" (street names, churches, fuel stations) needs MapLibre. #}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" crossorigin="anonymous"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.min.js" crossorigin="anonymous"></script>

@@ -264,8 +264,8 @@ class Accident(models.Model):
             m = NOTE.search(self.analyst_notes or "")
             if m:
                 same_report &= models.Q(analyst_notes__contains=m.group(0).strip())
-        same_event = models.Q(accident_date=self.accident_date, region=self.region,
-                              town=self.town, accident_time=self.accident_time)
+        same_event = models.Q(accident_date=self.accident_date, region_id=self.region_id,
+                              town_id=self.town_id, accident_time=self.accident_time)
         return Accident.objects.filter(same_report | same_event).exclude(pk=self.pk)
 
 

@@ -178,6 +178,9 @@
     var row = holder.firstElementChild;
     document.getElementById(prefix + "-rows").appendChild(row);
     total.value = idx + 1;
+    // Passenger / pedestrian of a one-vehicle accident: 46/52 Veh no. is 1.
+    var vno = prefix !== "vehicles" && row.querySelector('[name$="-vehicle_no"]');
+    if (vno && !vno.value && activeVehicles().length === 1) vno.value = 1;
     return row;
   }
 
@@ -674,8 +677,130 @@
   form.addEventListener("click", function () { setTimeout(refresh, 0); });   // add / remove rows
   refresh(true);
 
+  // ---- Already entered? Report number + year + station are checked as soon as typed ---
+  var dupNote = null, dupAsked = "";
+  function checkDuplicate() {
+    if (!repNo || !repYear) return;
+    var q = "number=" + encodeURIComponent(repNo.value.trim()) + "&year=" + encodeURIComponent(repYear.value) +
+            "&station=" + encodeURIComponent(station.value) + "&region=" + encodeURIComponent(region.value) +
+            "&exclude=" + encodeURIComponent(form.dataset.pk || "");
+    if (!repNo.value.trim() || !/^\d{4}$/.test(repYear.value) || q === dupAsked) return;
+    dupAsked = q;
+    fetch("/api/report-check.json?" + q, { credentials: "same-origin" })
+      .then(function (r) { return r.ok ? r.json() : { reports: [] }; })
+      .then(function (d) {
+        if (q !== dupAsked) return;
+        if (!dupNote) {
+          dupNote = document.createElement("div");
+          dupNote.className = "msg warning dup-note";
+          repNo.closest(".field").appendChild(dupNote);
+        }
+        dupNote.hidden = !d.reports.length;
+        dupNote.innerHTML = "";
+        if (!d.reports.length) return;
+        dupNote.appendChild(document.createTextNode("Already entered? "));
+        d.reports.forEach(function (a, i) {
+          var link = document.createElement("a");
+          link.href = a.url; link.target = "_blank";
+          link.textContent = "Report " + a.ref + " (" + a.date + (a.station ? ", " + a.station : "") + ")";
+          if (i) dupNote.appendChild(document.createTextNode(", "));
+          dupNote.appendChild(link);
+        });
+        dupNote.appendChild(document.createTextNode(" has the same number. Check it before typing this one."));
+      }).catch(function () {});
+  }
+  [repNo, repYear, station].forEach(function (el) { if (el) el.addEventListener("change", checkDuplicate); });
+  // The station list is filled in after the page opens: check once it is there.
+  setTimeout(checkDuplicate, 1500);
+
+  // ---- A new report being typed is kept in this browser until it is saved -------------
+  // If the page is closed, the computer restarts or the save fails, the person is offered
+  // the report back. Only new reports; sketches (files) cannot be kept.
+  var DRAFT_KEY = "brri-draft-new-report";
+  var drafting = !form.dataset.pk;
+  function readDraft() {
+    try { return JSON.parse(localStorage.getItem(DRAFT_KEY) || "null"); } catch (e) { return null; }
+  }
+  function dropDraft() { try { localStorage.removeItem(DRAFT_KEY); } catch (e) {} }
+  var draftTimer = null;
+  function saveDraft() {
+    if (!drafting) return;
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(function () {
+      var values = {};
+      Array.prototype.forEach.call(form.elements, function (el) {
+        if (!el.name || el.type === "file" || el.name === "csrfmiddlewaretoken" || /_FORMS$/.test(el.name)) return;
+        values[el.name] = el.type === "checkbox" ? el.checked : el.value;
+      });
+      var rows = {};
+      ["vehicles", "passengers", "pedestrians"].forEach(function (p) {
+        rows[p] = Number(form.querySelector('[name="' + p + '-TOTAL_FORMS"]').value);
+      });
+      var ref = (repNo && repNo.value.trim()) ? repNo.value.trim() + "/" + (repYear ? repYear.value : "") : "";
+      try {
+        localStorage.setItem(DRAFT_KEY, JSON.stringify({ at: Date.now(), ref: ref, rows: rows, values: values }));
+      } catch (e) {}
+    }, 600);
+  }
+  function restoreDraft(d) {
+    if (d.rows.vehicles) syncVehicles(Math.min(d.rows.vehicles, MAX_VEHICLES));
+    ["passengers", "pedestrians"].forEach(function (p) {
+      var total = form.querySelector('[name="' + p + '-TOTAL_FORMS"]');
+      while (Number(total.value) < (d.rows[p] || 0)) addRow(p);
+    });
+    var later = [];
+    Object.keys(d.values).forEach(function (name) {
+      var el = form.querySelector('[name="' + name + '"]');
+      if (!el) return;
+      if (el.type === "checkbox") el.checked = !!d.values[name];
+      else if (name === "police_station") later.push([el, d.values[name]]);   // after the region's list
+      else el.value = d.values[name];
+    });
+    region.dispatchEvent(new Event("change", { bubbles: true }));
+    later.forEach(function (x) { x[0].value = x[1]; x[0].dispatchEvent(new Event("change", { bubbles: true })); });
+    ["x_coordinate", "accident_date", "num_casualties"].forEach(function (n) {
+      var el = $(n);
+      if (el && el.value) el.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    renumberVehicles();
+    refresh(true);
+  }
+  var offer = document.getElementById("draft-offer");
+  var pendingDraft = form.dataset.fresh ? readDraft() : null;
+  if (pendingDraft && !(pendingDraft.values && Object.keys(pendingDraft.values).length)) pendingDraft = null;
+  if (drafting) {
+    form.addEventListener("input", saveDraft);
+    form.addEventListener("change", saveDraft);
+    form.addEventListener("submit", function () {
+      // Saved: forget the draft. If the save finds problems the page comes back filled in,
+      // and the draft is kept again from the next change.
+      clearTimeout(draftTimer);
+      dropDraft();
+    });
+  }
+
   // ---- New report: ask the number of vehicles and casualties first ------------------
-  var fq = document.getElementById("first-questions");
+  var fq = document.getElementById("first-questions"), holdPopup = false;
+  if (fq && fq.showModal && pendingDraft && offer) {
+    // An unsaved report: offer it back before anything else.
+    var when = new Date(pendingDraft.at);
+    document.getElementById("draft-text").textContent = "You have a report that was not saved" +
+      (pendingDraft.ref ? " (report " + pendingDraft.ref + ")" : "") + ", last changed " +
+      when.toLocaleDateString("en-GB") + " " + when.toTimeString().slice(0, 5) + ".";
+    offer.hidden = false;
+    document.getElementById("draft-continue").addEventListener("click", function () {
+      offer.hidden = true;
+      restoreDraft(pendingDraft);
+      if (repNo) repNo.focus();
+    });
+    document.getElementById("draft-discard").addEventListener("click", function () {
+      offer.hidden = true;
+      dropDraft();
+      fq.showModal();
+      document.getElementById("fq-vehicles").focus();
+    });
+    holdPopup = true;                 // the pop-up waits until the person has chosen
+  }
   if (fq && fq.showModal) {
     var fqVeh = document.getElementById("fq-vehicles"), fqCas = document.getElementById("fq-casualties");
     var fqErr = document.getElementById("fq-err");
@@ -699,7 +824,6 @@
     });
     document.getElementById("fq-skip").addEventListener("click", function () { fq.close(); });
     fq.addEventListener("close", startAt);
-    fq.showModal();
-    fqVeh.focus();
+    if (!holdPopup) { fq.showModal(); fqVeh.focus(); }
   }
 })();

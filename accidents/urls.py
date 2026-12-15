@@ -19,6 +19,7 @@ urlpatterns = [
     path("update-database/", views.update_database, name="update_database"),
     path("api/locations.json", views.locations_api, name="locations_api"),
     path("api/pins.json", views.pins_api, name="pins_api"),
+    path("api/report-check.json", views.report_check_api, name="report_check_api"),
     path("api/geo/<str:name>.json", views.geo_api, name="geo_api"),
     # Removes the offline service worker from browsers that installed it earlier.
     path("sw.js", views.service_worker_removal, name="service_worker_removal"),

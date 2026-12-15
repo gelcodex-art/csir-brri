@@ -570,6 +570,38 @@ def district_of_pin(lat, lng):
         return None
 
 
+def new_report_start(user):
+    """A new report starts with the region, police station and year of the last report
+    this person entered: reports are usually typed in batches from one station."""
+    start = {"report_year": date.today().year}
+    last = (Accident.objects.filter(created_by=user).order_by("-created_at")
+            .values("region_id", "police_station_id", "report_year").first())
+    if last:
+        start.update(region=last["region_id"], police_station=last["police_station_id"],
+                     report_year=last["report_year"] or start["report_year"])
+    return start
+
+
+@login_required
+@needs(access.SUBMIT)
+def report_check_api(request):
+    """Reports already saved with this report number and year at this police station
+    (?number=&year=&station=&region=&exclude=), so the form can warn before it is typed."""
+    g = request.GET
+    number, year = (g.get("number") or "").strip(), g.get("year") or ""
+    found = []
+    if number and year.isdigit():
+        probe = Accident(report_number=number, report_year=int(year),
+                         police_station_id=int(g["station"]) if (g.get("station") or "").isdigit() else None,
+                         region_id=int(g["region"]) if (g.get("region") or "").isdigit() else None)
+        same = probe.possible_duplicates().filter(report_year=int(year)).select_related("police_station", "region")
+        if (g.get("exclude") or "").isdigit():
+            same = same.exclude(pk=int(g["exclude"]))
+        found = [{"ref": str(a), "url": f"/accidents/{a.pk}/", "date": a.accident_date.strftime("%d/%m/%Y"),
+                  "station": str(a.police_station or a.region or "")} for a in same[:5]]
+    return JsonResponse({"reports": found})
+
+
 @login_required
 @needs(access.SUBMIT)
 def accident_edit(request, pk=None):
@@ -577,7 +609,7 @@ def accident_edit(request, pk=None):
     data = request.POST if request.method == "POST" else None
     files = request.FILES if request.method == "POST" else None
     form = AccidentForm(data, files, instance=instance,
-                        initial=None if instance else {"report_year": date.today().year})
+                        initial=None if instance else new_report_start(request.user))
     vfs = VehicleFormSet(data, instance=instance, prefix="vehicles")
     pfs = PassengerFormSet(data, instance=instance, prefix="passengers")
     dfs = PedestrianFormSet(data, instance=instance, prefix="pedestrians")
