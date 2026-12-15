@@ -815,6 +815,9 @@
       if (bad) { ev.preventDefault(); fqErr.textContent = bad; fqErr.hidden = false; return; }
       if (numVehicles) { numVehicles.value = v; syncVehicles(v); }
       if (numCasualties) { numCasualties.value = c; fromCasualties(); }
+      // Answered here: Enter and Tab go past 4 No. of vehicles and No. of casualties
+      // (they can still be clicked and changed).
+      [numVehicles, numCasualties].forEach(function (el) { if (el) el.tabIndex = -1; });
       if (c === 0) ["passengers", "pedestrians"].forEach(function (p) { askBox(p).value = "2"; });
       refresh();
     });
