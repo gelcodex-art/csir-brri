@@ -150,14 +150,12 @@ class AccidentForm(forms.ModelForm):
     HIDDEN_ON_FORM = HIDDEN_ON_FORM
 
     # Sections follow the paper form. The vehicle, passenger and pedestrian
-    # tables (29-58) are shown between SECTIONS[:7] and SECTIONS[7:].
+    # tables (29-58) are shown between SECTIONS[:6] and SECTIONS[6:].
     LOCATION_SECTION = "Site location"
     SECTIONS = [
         ("Report (1)", ["report_number", "report_year"]),
         ("Where (2-3)", ["region", "road_name", "station_code", "police_station",
                          "new_police_station"]),
-        # Drawn by _location.html: the typed description plus the map pin.
-        (LOCATION_SECTION, ["site_location_text", "latitude", "longitude"]),
         ("Vehicles, date & time (4-9)", ["num_vehicles", "accident_date", "day_of_week_display", "accident_time"]),
         ("Casualties & severity (10-12)", ["num_casualties", "killed", "injured", "severity"]),
         ("Road & conditions (13-22)", ["weather", "light_conditions", "road_description",
@@ -171,8 +169,10 @@ class AccidentForm(forms.ModelForm):
                                      "route_number", "x_coordinate", "y_coordinate",
                                      "node_1", "node_2", "direction", "landmark"]),
         ("Description & sketches (69)", ["police_description", "scene_sketch", "site_sketch"]),
+        # Last on the form. Drawn by _location.html: the typed description plus the map pin.
+        (LOCATION_SECTION, ["site_location_text", "latitude", "longitude"]),
     ]
-    SECTIONS_BEFORE_PEOPLE = 7
+    SECTIONS_BEFORE_PEOPLE = 6
     # Form-only fields -> what the record detail page shows instead.
     DETAIL_FIELDS = {"day_of_week_display": "day_of_week", "new_police_station": None,
                      "station_code": None, "num_casualties": None}
