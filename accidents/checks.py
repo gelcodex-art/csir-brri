@@ -66,11 +66,29 @@ def check_report(form, vfs, pfs, dfs):
         if age is not None and age < 18 and lic == 1:
             warn(f"Vehicle {pos}: driver aged {age} with a Full licence - please check.",
                  f"id_vehicles-{i}-driver_age")
+        elif age is not None and age < 16 and v.get("vehicle_type") not in (None, 8, 10):
+            warn(f"Vehicle {pos}: driver aged {age} driving a "
+                 f"{cb.VEHICLE_TYPE.get(v.get('vehicle_type'), 'vehicle').lower()} - please check.",
+                 f"id_vehicles-{i}-driver_age")
+        if lic == 4 and (v.get("licence_no") or "").strip():
+            warn(f"Vehicle {pos}: 42 Licence status is Unlicensed but 41 Licence no. is filled in.",
+                 f"id_vehicles-{i}-licence_status")
 
     # ---- Casualty rows -----------------------------------------------------------
+    vehicle_type = {pos: v.get("vehicle_type") for pos, (_, v) in enumerate(vehicles, start=1)}
     for i, p in passengers:
         if not p.get("severity"):
             err(f"Passenger row {i + 1}: 49 Severity is missing.", f"id_passengers-{i}-severity")
+        # 50 Position should fit the vehicle the passenger was in (46 Veh no.).
+        vt, position = vehicle_type.get(p.get("vehicle_no")), p.get("position")
+        if position == 3 and vt not in (None, 6, 10, 11):
+            warn(f"Passenger row {i + 1}: 50 Position is Motorcycle Passenger but vehicle "
+                 f"{p.get('vehicle_no')} is a {cb.VEHICLE_TYPE.get(vt, '?').lower()}.",
+                 f"id_passengers-{i}-position")
+        if position == 4 and vt not in (None, 4, 5, 10):
+            warn(f"Passenger row {i + 1}: 50 Position is Bus Passenger but vehicle "
+                 f"{p.get('vehicle_no')} is a {cb.VEHICLE_TYPE.get(vt, '?').lower()}.",
+                 f"id_passengers-{i}-position")
         vn = p.get("vehicle_no")
         if vn is not None and n_veh and not 1 <= vn <= n_veh:
             err(f"Passenger row {i + 1}: 46 Veh no. is {vn}, but there are only {n_veh} vehicle(s).",
@@ -136,6 +154,15 @@ def check_report(form, vfs, pfs, dfs):
 
     # ---- Things that do not fit together (warnings) ----------------------------------
     collision = d.get("collision_type")
+    if collision in (1, 2, 3, 4) and n_veh == 1:
+        warn(f"25 Collision type is \"{cb.COLLISION_TYPE[collision]}\", which needs two vehicles, "
+             "but only one vehicle is entered.", "id_collision_type")
+    when, t = d.get("accident_date"), d.get("accident_time")
+    if when and t:
+        from datetime import datetime
+        from django.utils import timezone
+        if datetime.combine(when, t) > timezone.localtime().replace(tzinfo=None):
+            err(f"9 Time {t:%H:%M} on {when:%d/%m/%Y} is later than now.", "id_accident_time")
     if collision == 9 and not pedestrians:
         warn("25 Collision type is \"Hit Pedestrian\" but no pedestrian casualty is entered (52-58).",
              "pedestrians-section")

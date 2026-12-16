@@ -151,6 +151,42 @@ class AccidentFlowTests(TestCase):
         self.assertEqual((form["region"].value(), form["police_station"].value(), form["report_year"].value()),
                          (self.region.pk, st.pk, 2024))
 
+    def test_numbers_must_be_believable(self):
+        def problems(**extra):
+            return [p["msg"] for p in self.client.post("/accidents/check/", self.payload(**extra)).json()["problems"]]
+        self.assertIn("Vehicle 1: 38 Age: Must be between 10 and 100.",
+                      problems(**{"vehicles-0-driver_age": "7"}))
+        self.assertTrue(any("38 Age: Must be between 10 and 100" in m for m in problems(**{"vehicles-0-driver_age": "130"})))
+        self.assertFalse(any("Age" in m for m in problems(**{"vehicles-0-driver_age": "45"})))
+        self.assertTrue(any("48 Age: Must be between 0 and 110" in m
+                            for m in problems(**{"passengers-0-age": "140"})))
+        self.assertTrue(any("20 Road width (m): Must be between 1 and 100" in m for m in problems(road_width_m="250")))
+        self.assertTrue(any("62 100m: Must be between 0 and 9" in m for m in problems(hundred_m="12")))
+        self.assertTrue(any("1 Report year: Must be between 1990" in m for m in problems(report_year="1975")))
+        self.assertFalse(any("Report year" in m for m in problems(report_year="26")))       # 26 -> 2026
+        page = self.client.get("/accidents/new/").content.decode()
+        self.assertIn('min="10"', page)                     # number boxes refuse it too
+
+    def test_answers_that_do_not_fit_together(self):
+        def warnings(**extra):
+            return " | ".join(w["msg"] for w in
+                              self.client.post("/accidents/check/", self.payload(**extra)).json()["warnings"])
+        one_vehicle = {**mgmt("vehicles", 1), "num_vehicles": "1"}
+        self.assertIn("needs two vehicles", warnings(collision_type="1", **one_vehicle))
+        self.assertNotIn("needs two vehicles", warnings(collision_type="1"))
+        self.assertIn("driver aged 12 driving a minibus", warnings(**{"vehicles-0-driver_age": "12"}))
+        self.assertIn("Unlicensed but 41 Licence no.", warnings(**{"vehicles-0-licence_status": "4",
+                                                                   "vehicles-0-licence_no": "DL-1"}))
+        # Passenger 1 is in vehicle 1, a minibus: a "motorcycle passenger" does not fit.
+        self.assertIn("Motorcycle Passenger but vehicle 1 is a minibus", warnings(**{"passengers-0-position": "3"}))
+        self.assertNotIn("Bus Passenger but", warnings())
+        from datetime import date as _d
+        r = self.client.post("/accidents/check/", self.payload(accident_date=_d.today().isoformat(),
+                                                               accident_time="23:59")).json()
+        from django.utils import timezone
+        if timezone.localtime().strftime("%H:%M") < "23:59":
+            self.assertTrue(any("is later than now" in p["msg"] for p in r["problems"]))
+
     def test_mistakes_are_checked_while_typing(self):
         # Fatal passenger but 10 says no one killed: pointed out without saving anything.
         data = self.payload(killed="0", injured="1", severity="2")

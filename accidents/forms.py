@@ -29,6 +29,27 @@ def _code_list(choices, current):
     return [("", BLANK)] + choices + extra
 
 
+def _limit(form, ranges):
+    """Numbers outside believable limits are refused, with the limits in the message.
+    ranges: {field name: (lowest, highest)}. The page's number boxes get min/max too."""
+    for name, (lo, hi) in ranges.items():
+        field = form.fields.get(name)
+        if field is None:
+            continue
+        def check(value, lo=lo, hi=hi):
+            if value is not None and not lo <= value <= hi:
+                raise forms.ValidationError(f"Must be between {lo} and {hi}.", code="range")
+        field.validators.append(check)
+        field.widget.attrs.update({"min": lo, "max": hi})
+
+
+# Believable limits for numbers typed on the form (see _limit).
+ACCIDENT_RANGES = {"num_vehicles": (1, 30), "killed": (0, 200), "injured": (0, 500),
+                   "road_width_m": (1, 100), "km": (0, 999), "hundred_m": (0, 9)}
+DRIVER_AGE = (10, 100)
+PERSON_AGE = (0, 110)
+
+
 def _style(form):
     for name, field in form.fields.items():
         w = field.widget
@@ -200,6 +221,7 @@ class AccidentForm(forms.ModelForm):
         _style(self)
         if self.instance.accident_date:
             self.initial["day_of_week_display"] = self.instance.get_day_of_week_display() or ""
+        _limit(self, ACCIDENT_RANGES)
         self.fields["accident_date"].widget.attrs.update(
             {"data-min": "1990-01-01", "data-max": date.today().isoformat()})
         self.fields["accident_date"].help_text = "Day, month, year. You can type 181225 or 18122025."
@@ -282,7 +304,10 @@ class AccidentForm(forms.ModelForm):
 
     def clean_report_year(self):
         year = self.cleaned_data["report_year"]
-        return _full_year(year) if year is not None else year      # 15 -> 2015
+        year = _full_year(year) if year is not None else year      # 15 -> 2015
+        if year is not None and not 1990 <= year <= date.today().year + 1:
+            raise forms.ValidationError(f"Must be between 1990 and {date.today().year + 1}.")
+        return year
 
     def clean(self):
         data = super().clean()
@@ -404,15 +429,22 @@ class VehicleForm(_RowForm):
                                self.instance.licence_place_of_issue or ""),
             widget=forms.Select(attrs={"class": "inp"}))
         self.fields["registration_code"].help_text = "Filled in from the number plate. Change it if wrong."
+        _limit(self, {"driver_age": DRIVER_AGE})
 
 
-class PassengerForm(_RowForm):
+class _PersonForm(_RowForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        _limit(self, {"age": PERSON_AGE, "vehicle_no": (1, 30)})
+
+
+class PassengerForm(_PersonForm):
     class Meta:
         model = PassengerCasualty
         exclude = ["accident", "helmet_belt"]       # not asked when entering
 
 
-class PedestrianForm(_RowForm):
+class PedestrianForm(_PersonForm):
     class Meta:
         model = PedestrianCasualty
         exclude = ["accident", "nationality"]       # not asked when entering
