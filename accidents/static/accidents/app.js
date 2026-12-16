@@ -612,6 +612,7 @@
     if (el.tagName === "TEXTAREA" || el.tagName === "BUTTON" || /^(submit|button|file)$/.test(el.type)) return;
     if (!/^(INPUT|SELECT)$/.test(el.tagName)) return;
     ev.preventDefault();                                   // never save the report from Enter
+    if (el._checking) return;                              // still checking the last Enter
     // Boxes the answer fills in for you are skipped: "245/25" fills 1 Report year,
     // a station code fills 2 Region and 3 Police station. So note every box first.
     var before = new Map();
@@ -621,7 +622,20 @@
     // Typed boxes (station code, number of vehicles) act on "change": run it now,
     // so the next box is worked out after any boxes it opens or fills.
     else if (/^(text|number|tel|search)$/.test(el.type)) el.dispatchEvent(new Event("change", { bubbles: true }));
-    setTimeout(function () {             // after the change: follow-up boxes may have appeared
+    // A mistake in this box: Enter stays here until it is corrected (Tab or a click still
+    // move on). First what the browser knows at once (number limits, an unreadable date),
+    // then the same checks as "Save report" for this box. Reminders (amber) never hold.
+    if (el.willValidate && !el.checkValidity()) {
+      el.reportValidity();
+      if (el.select && el.tagName === "INPUT") el.select();
+      return;
+    }
+    el._checking = true;
+    holdOnMistake(el).then(function (ok) {
+      el._checking = false;
+      if (ok) setTimeout(goNext, 0);     // after the change: follow-up boxes may have appeared
+    });
+    function goNext() {
       var boxes = entryBoxes();
       var next = null;
       for (var i = boxes.indexOf(el) + 1; i < boxes.length; i++) {
@@ -635,8 +649,26 @@
       next.focus({ preventScroll: true });
       keepInView(next, true);
       if (next.select && next.tagName === "INPUT" && /^(text|number|search|tel)$/.test(next.type)) next.select();
-    }, 0);
+    }
   });
+
+  /** Resolves true to move on, false when this box has a mistake (shown under it). */
+  function holdOnMistake(el) {
+    if (!el.id) return Promise.resolve(true);
+    return checkNow().then(function (d) {
+      if (!d) return true;                                   // no answer: never trap the person
+      var mine = d.problems.filter(function (p) { return p.anchor === el.id; });
+      if (!mine.length) return true;
+      changedBoxes.add(el);
+      showLive(d.problems, d.warnings);
+      el.focus({ preventScroll: true });
+      keepInView(el, false);
+      if (el.select && el.tagName === "INPUT") el.select();
+      var box = el.closest(".field, td");
+      if (box) { box.classList.remove("flash"); void box.offsetWidth; box.classList.add("flash"); }
+      return false;
+    });
+  }
 
   // ---- Keep the box being filled in the middle of the screen -------------------------
   // While entering (Enter, Tab or a click), the page scrolls so the box is never hidden
@@ -784,15 +816,20 @@
       });
     });
   }
-  function runCheck() {
+  /** Check the form now; resolves to {problems, warnings}, or null if no answer in 4 s. */
+  function checkNow() {
+    clearTimeout(checkTimer);
     var mine = ++checkSeq;
     var data = new FormData(form);
     ["scene_sketch", "site_sketch"].forEach(function (n) { data.delete(n); });   // no uploads
-    fetch(checkUrl, { method: "POST", body: data, credentials: "same-origin" })
+    var asked = fetch(checkUrl, { method: "POST", body: data, credentials: "same-origin" })
       .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (d) { if (d && mine === checkSeq) showLive(d.problems, d.warnings); })
-      .catch(function () {});
+      .then(function (d) { if (d && mine === checkSeq) showLive(d.problems, d.warnings); return d; })
+      .catch(function () { return null; });
+    var late = new Promise(function (done) { setTimeout(function () { done(null); }, 4000); });
+    return Promise.race([asked, late]);
   }
+  function runCheck() { checkNow(); }
   function scheduleCheck(ev) {
     if (ev && ev.target) changedBoxes.add(ev.target);
     clearTimeout(checkTimer);
