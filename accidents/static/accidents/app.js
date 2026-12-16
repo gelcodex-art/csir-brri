@@ -652,11 +652,19 @@
     }
   });
 
-  /** Resolves true to move on, false when this box has a mistake (shown under it). */
+  /** Resolves true to move on, false when this box has a mistake (shown under it).
+   *  One press of Enter is always enough: the answer is normally ready because the form
+   *  is checked while typing; if it is not back within half a second, Enter moves on
+   *  (the mistake still shows in red when it arrives, and "Save report" refuses it). */
   function holdOnMistake(el) {
     if (!el.id) return Promise.resolve(true);
-    return checkNow().then(function (d) {
-      if (!d) return true;                                   // no answer: never trap the person
+    var sig = formSig();
+    if (lastCheck && lastCheck.sig === sig) return Promise.resolve(decide(lastCheck.d));
+    var soon = new Promise(function (done) { setTimeout(function () { done(null); }, 500); });
+    return Promise.race([checkNow(), soon]).then(decide);
+
+    function decide(d) {
+      if (!d) return true;                                   // no answer yet: never trap the person
       var mine = d.problems.filter(function (p) { return p.anchor === el.id; });
       if (!mine.length) return true;
       changedBoxes.add(el);
@@ -667,7 +675,7 @@
       var box = el.closest(".field, td");
       if (box) { box.classList.remove("flash"); void box.offsetWidth; box.classList.add("flash"); }
       return false;
-    });
+    }
   }
 
   // ---- Keep the box being filled in the middle of the screen -------------------------
@@ -816,16 +824,32 @@
       });
     });
   }
+  // The last answer and the form as it was when asked: an answer for the form exactly as
+  // it is now is used at once; the same question is never sent twice at the same time.
+  var lastCheck = null, inflight = null;
+  function formSig() {
+    var parts = [];
+    new FormData(form).forEach(function (v, k) { if (typeof v === "string") parts.push(k + "=" + v); });
+    return parts.join("&");
+  }
   /** Check the form now; resolves to {problems, warnings}, or null if no answer in 4 s. */
   function checkNow() {
     clearTimeout(checkTimer);
+    var sig = formSig();
+    if (inflight && inflight.sig === sig) return inflight.promise;
     var mine = ++checkSeq;
     var data = new FormData(form);
     ["scene_sketch", "site_sketch"].forEach(function (n) { data.delete(n); });   // no uploads
     var asked = fetch(checkUrl, { method: "POST", body: data, credentials: "same-origin" })
       .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (d) { if (d && mine === checkSeq) showLive(d.problems, d.warnings); return d; })
-      .catch(function () { return null; });
+      .then(function (d) {
+        if (d) lastCheck = { sig: sig, d: d };
+        if (d && mine === checkSeq) showLive(d.problems, d.warnings);
+        if (inflight && inflight.sig === sig) inflight = null;
+        return d;
+      })
+      .catch(function () { if (inflight && inflight.sig === sig) inflight = null; return null; });
+    inflight = { sig: sig, promise: asked };
     var late = new Promise(function (done) { setTimeout(function () { done(null); }, 4000); });
     return Promise.race([asked, late]);
   }
@@ -836,6 +860,12 @@
     checkTimer = setTimeout(runCheck, 500);
   }
   form.addEventListener("change", scheduleCheck);
+  // While typing too, so the answer is usually back before Enter is pressed.
+  form.addEventListener("input", function (ev) {
+    if (!/^(INPUT|TEXTAREA)$/.test(ev.target.tagName)) return;
+    clearTimeout(checkTimer);
+    checkTimer = setTimeout(runCheck, 300);
+  });
   form.addEventListener("click", function (ev) {            // rows added or removed
     if (ev.target.closest("[data-add], [data-remove]")) scheduleCheck();
   });
